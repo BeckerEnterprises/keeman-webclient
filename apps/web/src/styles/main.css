@@ -1693,10 +1693,14 @@ img.icon-custom {
 .terminal-screen {
   height: min(40vh, 28rem);
   min-height: 12rem;
-  padding: 0.25rem;
   background: #000;
   border-radius: 4px;
   overflow: hidden;
+}
+
+/* The fit addon subtracts the padding of the terminal, not of its container. */
+.terminal-screen .xterm {
+  padding: 0.25rem;
 }
 
 .terminal-warning .block {

@@ -68,6 +68,18 @@ test.describe("SSH terminal", () => {
 
     const screen = panel.getByTestId("terminal-screen");
     await expect(screen).toContainText("Welcome to web01");
+    // The last row and column are inside the visible area, not cut off.
+    const overflow = await screen.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const rows = element
+        .querySelector(".xterm-screen")
+        ?.getBoundingClientRect();
+      return rows
+        ? { bottom: rows.bottom - box.bottom, right: rows.right - box.right }
+        : undefined;
+    });
+    expect(overflow?.bottom).toBeLessThanOrEqual(0);
+    expect(overflow?.right).toBeLessThanOrEqual(0);
     await expect(panel.getByTestId("terminal-phase")).toHaveText("verbunden");
     expect(server.passwords).toEqual([SSH_PASSWORD]);
     expect(server.terms).toEqual(["xterm-256color"]);
