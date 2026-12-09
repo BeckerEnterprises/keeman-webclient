@@ -14,6 +14,7 @@ Signed roles need a server that reports `features.roles`; with an older server t
 
 ### Security
 
+- A sign-in, second factor, registration or recovery whose answer arrives after this tab logged out (or learned that another tab did) no longer signs in again: the new session is revoked at once and the call fails as `session_invalid`.
 - A lock while the account data was being confirmed no longer lets the decrypted data back into the locked account when it was reloaded or merged after a conflict.
 - A KDBX import whose "Import" was still preparing when the tab locked stops instead of running afterwards, possibly into an account unlocked meanwhile in the tab. Adding an icon and uploading an attachment also stay with the unlock they started in.
 - A copy that a lock overtook while it was being written is cleared at once instead of staying in the clipboard until its timer ran out.

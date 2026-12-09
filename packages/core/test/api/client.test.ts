@@ -377,6 +377,65 @@ describe("ApiClient tokens", () => {
     await expect(api.logout()).resolves.toBeUndefined();
   });
 
+  it("revokes a session whose login answers only after a logout", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const late = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const { fetch, requests } = scriptedFetch(
+      () => late,
+      () => json(204, null),
+      () => json(204, null),
+    );
+    const { api } = client(fetch);
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000 });
+    const login = api.login({
+      email: "a@example.org",
+      auth_key: "x".repeat(43),
+      device: { name: "Firefox · Linux", client_type: "web" },
+    });
+    await vi.waitFor(() => {
+      expect(requests).toHaveLength(1);
+    });
+    await api.logout();
+    answer(sessionResponse(TOKEN_B));
+    await expect(login).rejects.toMatchObject({
+      status: 401,
+      code: "session_invalid",
+    });
+    expect(api.hasAccessToken).toBe(false);
+    expect(requests[1]?.headers.authorization).toBe(`Bearer ${TOKEN_A}`);
+    expect(requests[2]).toMatchObject({
+      method: "POST",
+      url: `${BASE}v1/auth/logout`,
+      credentials: "include",
+    });
+    expect(requests[2]?.headers.authorization).toBe(`Bearer ${TOKEN_B}`);
+  });
+
+  it("does not adopt a second factor that completes after the token was forgotten", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const late = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const { fetch, requests } = scriptedFetch(
+      () => late,
+      () => problem(401, "session_invalid"),
+    );
+    const { api } = client(fetch);
+    const completing = api.secondFactorTotp("t".repeat(43), "123456");
+    await vi.waitFor(() => {
+      expect(requests).toHaveLength(1);
+    });
+    // Another tab logged out.
+    api.setAccessToken(undefined);
+    answer(sessionResponse(TOKEN_B));
+    await expect(completing).rejects.toBeInstanceOf(ApiError);
+    expect(api.hasAccessToken).toBe(false);
+    expect(requests[1]?.headers.authorization).toBe(`Bearer ${TOKEN_B}`);
+    expect(requests[1]?.url).toBe(`${BASE}v1/auth/logout`);
+  });
+
   it("recognises the second-factor answer and sends reauth headers", async () => {
     const { fetch, requests } = scriptedFetch(
       () =>

@@ -334,6 +334,12 @@ export class ApiClient {
   readonly #timeoutMs: number;
   #access: AccessToken | undefined;
   #refreshing: Promise<AccessToken> | undefined;
+  /**
+   * Counts the ends of a session in this client (logout, a forgotten
+   * token). A session created by a request that started before such an end
+   * is not adopted: a late login answer must not sign in again.
+   */
+  #generation = 0;
 
   constructor(options: ApiClientOptions) {
     this.#baseUrl = options.baseUrl.replace(/\/+$/, "");
@@ -354,6 +360,7 @@ export class ApiClient {
 
   /** Adopts a token from another tab, or forgets the token (`undefined`). */
   setAccessToken(token: AccessToken | undefined): void {
+    if (token === undefined) this.#generation += 1;
     this.#access = token;
   }
 
@@ -396,6 +403,7 @@ export class ApiClient {
 
   /** `body` is the serialized request, resent unchanged on retries. */
   async register(body: string): Promise<SessionCreated> {
+    const generation = this.#generation;
     const data = await this.#request({
       method: "POST",
       path: "/v1/auth/register",
@@ -403,10 +411,11 @@ export class ApiClient {
       auth: false,
       cookie: true,
     });
-    return this.#adoptSession(parse(SessionSchema, data));
+    return this.#adoptSession(parse(SessionSchema, data), generation);
   }
 
   async login(body: Schemas["LoginRequest"]): Promise<LoginOutcome> {
+    const generation = this.#generation;
     const data = await this.#request({
       method: "POST",
       path: "/v1/auth/login",
@@ -418,7 +427,7 @@ export class ApiClient {
       return { kind: "second_factor", challenge: challengeOf(data) };
     return {
       kind: "session",
-      ...this.#adoptSession(parse(SessionSchema, data)),
+      ...(await this.#adoptSession(parse(SessionSchema, data), generation)),
     };
   }
 
@@ -474,6 +483,7 @@ export class ApiClient {
     path: string,
     body: object,
   ): Promise<SecondFactorOutcome> {
+    const generation = this.#generation;
     const data = await this.#request({
       method: "POST",
       path,
@@ -490,7 +500,7 @@ export class ApiClient {
     const session = parse(SessionSchema, data);
     return {
       kind: "session",
-      ...this.#adoptSession(session),
+      ...(await this.#adoptSession(session, generation)),
       backupCodesRemaining: session.backup_codes_remaining,
     };
   }
@@ -517,6 +527,7 @@ export class ApiClient {
 
   /** `body` is the serialized request, resent unchanged on retries. */
   async recoverFinish(body: string): Promise<SessionCreated> {
+    const generation = this.#generation;
     const data = await this.#request({
       method: "POST",
       path: "/v1/auth/recover/finish",
@@ -524,7 +535,7 @@ export class ApiClient {
       auth: false,
       cookie: true,
     });
-    return this.#adoptSession(parse(SessionSchema, data));
+    return this.#adoptSession(parse(SessionSchema, data), generation);
   }
 
   /** Coordinated refresh with the cookie, e.g. at start. */
@@ -534,6 +545,8 @@ export class ApiClient {
 
   /** Revokes the current session; an already invalid session counts as success. */
   async logout(): Promise<void> {
+    // Before the request: a login answer arriving meanwhile is not adopted.
+    this.#generation += 1;
     try {
       await this.#request({
         method: "POST",
@@ -820,6 +833,7 @@ export class ApiClient {
 
   /** Deletes the account; the server clears the cookie. */
   async deleteMe(reauthToken: string): Promise<void> {
+    this.#generation += 1;
     try {
       await this.#request({
         method: "DELETE",
@@ -1254,7 +1268,22 @@ export class ApiClient {
     return `${this.#baseUrl.replace(/^http/, "ws")}/v1/events`;
   }
 
-  #adoptSession(session: v.InferOutput<typeof SessionSchema>): SessionCreated {
+  /**
+   * Takes over a new session, unless this client ended its session since
+   * the request started (`generation`): then the new one is revoked right
+   * away, best effort, and the call fails as `session_invalid`.
+   */
+  async #adoptSession(
+    session: v.InferOutput<typeof SessionSchema>,
+    generation: number,
+  ): Promise<SessionCreated> {
+    if (generation !== this.#generation) {
+      await this.#send(
+        { method: "POST", path: "/v1/auth/logout", auth: true, cookie: true },
+        session.access_token,
+      ).catch(() => undefined);
+      throw new ApiError(401, "session_invalid");
+    }
     this.#access = {
       token: session.access_token,
       expiresAt: this.#expiry(session.access_expires_in),
