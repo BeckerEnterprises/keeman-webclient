@@ -268,6 +268,17 @@ export interface ManifestInput {
   flagged: boolean;
   /** Highest root `seq` this device has seen; 0 for none. */
   floor: number;
+  /**
+   * `seq` and hash of a root this device verified or got attested or
+   * confirmed: the same `seq` with another hash differs.
+   */
+  point?: readonly [number, string] | undefined;
+  /**
+   * Manifest objects labelled above the current key version differ
+   * (`new_key`): the vault list, loaded again, names no rotation to it.
+   * Otherwise they are unreadable, as a rotation may just have happened.
+   */
+  newKeyDiffers?: boolean;
 }
 
 export type ManifestStatus = "verified" | "unverified" | "unknown" | "mismatch";
@@ -310,11 +321,26 @@ export function checkManifest(input: ManifestInput): ManifestCheck {
   if (root.kind === "newer") return { status: "unknown", issues };
   if (root.kind === "corrupt") {
     if (root.reason === "no_key") return { status: "unknown", issues };
-    issue(ids.root, "manifest", "corrupt");
+    if (root.reason === "new_key" && input.newKeyDiffers !== true)
+      return { status: "unknown", issues };
+    issue(
+      ids.root,
+      "manifest",
+      root.reason === "new_key" ? "differs" : "corrupt",
+    );
     return { status: "mismatch", issues };
   }
   if (root.value.kind !== "root") {
     issue(ids.root, "manifest", "corrupt");
+    return { status: "mismatch", issues };
+  }
+  const point = input.point;
+  if (
+    point !== undefined &&
+    root.seq === point[0] &&
+    input.served.get(ids.root)?.hash !== point[1]
+  ) {
+    issue(ids.root, "manifest", "differs");
     return { status: "mismatch", issues };
   }
 
@@ -341,9 +367,15 @@ export function checkManifest(input: ManifestInput): ManifestCheck {
     const shard = input.read(id);
     if (
       shard.kind === "newer" ||
-      (shard.kind === "corrupt" && shard.reason === "no_key")
+      (shard.kind === "corrupt" &&
+        (shard.reason === "no_key" ||
+          (shard.reason === "new_key" && input.newKeyDiffers !== true)))
     ) {
       unreadable = true;
+      continue;
+    }
+    if (shard.kind === "corrupt" && shard.reason === "new_key") {
+      issue(id, "manifest", "differs");
       continue;
     }
     if (shard.kind !== "ok" || shard.value.kind !== "shard") {

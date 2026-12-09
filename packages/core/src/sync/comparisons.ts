@@ -3,7 +3,7 @@
  * kept for the account in user_data and for this device in the sync marks,
  * plus those not written yet. They only restrict the roles check; a point
  * goes away when acknowledged, when the chain satisfies it, or when newer
- * user_data of the account no longer has it.
+ * user_data of the account marks it as removed.
  */
 import type { StateCode } from "../crypto/state-code";
 import type {
@@ -147,6 +147,7 @@ export class ComparisonKeeper {
     for (const vaultId of ids) {
       const stored = this.#port.stored(vaultId);
       const storedKeys = new Set((stored?.points ?? []).map(keyOf));
+      const dismissedKeys = new Set((stored?.dismissed ?? []).map(keyOf));
       const removed = this.#removed.get(vaultId) ?? new Set<string>();
       const current = marks.vaults[vaultId]?.cp ?? [];
       const next: ComparisonMark[] = [];
@@ -156,9 +157,20 @@ export class ComparisonKeeper {
         const key = keyOf({ version, code });
         if (removed.has(key)) continue;
         const inStored = storedKeys.has(key);
-        // Newer user_data without the point: another device removed it.
-        if (stored && seq !== undefined && seen > 0 && seq > seen && !inStored)
+        // Newer user_data without the point: gone only where a device
+        // marked it as removed. Without the mark that user_data never had
+        // it (a device kept on an older state wrote it): it goes in again.
+        if (
+          stored &&
+          seq !== undefined &&
+          seen > 0 &&
+          seq > seen &&
+          !inStored
+        ) {
+          if (dismissedKeys.has(key)) continue;
+          next.push([version, code, 0]);
           continue;
+        }
         next.push([
           version,
           code,

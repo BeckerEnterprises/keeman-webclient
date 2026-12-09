@@ -25,18 +25,21 @@ import { tv } from "../../src/crypto/internal/test-values";
 const NONCE = toBase64Url(tv("confirmation-nonce", CONFIRMATION_NONCE_BYTES));
 const TIME = "2026-10-28T08:42:00.000Z";
 const HASH = toBase64Url(tv("confirmation-head", 32));
+const ROOT = toBase64Url(tv("confirmation-root", 32));
+const UD = toBase64Url(tv("confirmation-user-data", 32));
 const CODE = "K3QF6XMA2PLRTB6WQH4N7ZDEXA";
 const keys = deriveSigningKeyPair(tv("confirmation-user-key", 32));
 const otherKeys = deriveSigningKeyPair(tv("confirmation-other-key", 32));
 
 const CONTENT: ConfirmationContent = {
-  userData: { rev: 13, seq: 9, at: TIME },
+  userData: { rev: 13, seq: 9, hash: UD, at: TIME },
   vaults: [
     {
       vaultId: IDS.vault,
       rev: 412,
       kv: 3,
       mf: 57,
+      mh: { seq: 57, hash: ROOT },
       rl: { version: 4, hash: HASH },
       cp: [{ version: 5, code: CODE }],
       at: TIME,
@@ -46,6 +49,7 @@ const CONTENT: ConfirmationContent = {
       rev: 0,
       kv: null,
       mf: null,
+      mh: null,
       rl: null,
       cp: [],
       at: null,
@@ -219,7 +223,7 @@ describe("confirmation statement", () => {
   });
 
   it("rejects signed content that is not valid", () => {
-    for (const json of ["[]", `{"schema":2,"user_data":null,"vaults":{}}`]) {
+    for (const json of ["[]", `{"schema":1,"user_data":null,"vaults":{}}`]) {
       const answer = signed({ content: toBase64Url(utf8Encode(json)) });
       let code: string | undefined;
       try {
@@ -246,18 +250,26 @@ describe("confirmation content", () => {
   it("writes cp only when there are points and reads back the same", () => {
     const json = wire();
     expect(json).toEqual({
-      schema: 1,
-      user_data: { rev: 13, seq: 9, at: TIME },
+      schema: 2,
+      user_data: { rev: 13, seq: 9, hash: UD, at: TIME },
       vaults: {
         [IDS.vault]: {
           rev: 412,
           kv: 3,
           mf: 57,
+          mh: [57, ROOT],
           rl: [4, HASH],
           cp: [[5, CODE]],
           at: TIME,
         },
-        [IDS.object]: { rev: 0, kv: null, mf: null, rl: null, at: null },
+        [IDS.object]: {
+          rev: 0,
+          kv: null,
+          mf: null,
+          mh: null,
+          rl: null,
+          at: null,
+        },
       },
     });
     expect(validateConfirmationContent(json)).toEqual(CONTENT);
@@ -276,16 +288,28 @@ describe("confirmation content", () => {
       return json;
     };
     const cases: Record<string, unknown>[] = [
-      { ...wire(), schema: 2 },
-      { ...wire(), user_data: { rev: 0, seq: 1, at: null } },
-      { ...wire(), user_data: { rev: 1, seq: 1 } },
-      { ...wire(), user_data: { rev: 1, seq: 1, at: "yesterday" } },
-      { schema: 1, vaults: {} },
-      { schema: 1, user_data: null, vaults: [] },
-      { schema: 1, user_data: null, vaults: { "not-a-uuid": {} } },
+      { ...wire(), schema: 1 },
+      { ...wire(), user_data: { rev: 0, seq: 1, hash: UD, at: null } },
+      { ...wire(), user_data: { rev: 1, seq: 1, hash: UD } },
+      { ...wire(), user_data: { rev: 1, seq: 1, hash: UD, at: "yesterday" } },
+      // The content hash of user_data is required.
+      { ...wire(), user_data: { rev: 1, seq: 1, at: null } },
+      { ...wire(), user_data: { rev: 1, seq: 1, hash: "short", at: null } },
+      { schema: 2, vaults: {} },
+      { schema: 2, user_data: null, vaults: [] },
+      { schema: 2, user_data: null, vaults: { "not-a-uuid": {} } },
       vault({ rev: -1 }),
       vault({ kv: 0 }),
       vault({ mf: 1.5 }),
+      vault({ mh: [0, ROOT] }),
+      vault({ mh: [57, "short"] }),
+      vault({ mh: 57 }),
+      (() => {
+        const json = wire();
+        const vaults = json.vaults as Record<string, Record<string, unknown>>;
+        delete vaults[IDS.vault]?.mh;
+        return json;
+      })(),
       vault({ rl: [0, HASH] }),
       vault({ rl: [4, "short"] }),
       vault({ cp: [[5, CODE.toLowerCase()]] }),
@@ -313,6 +337,7 @@ describe("confirmation content", () => {
         rev: 1,
         kv: 1,
         mf: 1,
+        mh: null,
         rl: null,
         cp: [],
         at: null,
@@ -340,6 +365,7 @@ describe("confirmation content", () => {
       rev: big,
       kv: big,
       mf: big,
+      mh: { seq: big, hash: ROOT },
       rl: { version: big, hash: HASH },
       cp: [] as { version: number; code: string }[],
       at: TIME,
@@ -348,7 +374,10 @@ describe("confirmation content", () => {
       userId: IDS.user,
       nonce: NONCE,
       time: TIME,
-      content: { userData: { rev: big, seq: big, at: TIME }, vaults },
+      content: {
+        userData: { rev: big, seq: big, hash: UD, at: TIME },
+        vaults,
+      },
     };
     const answer = signConfirmation(statement, keys.secretKey);
     expect(fromBase64Url(answer.statement).length).toBeLessThanOrEqual(

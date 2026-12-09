@@ -3,6 +3,7 @@ import {
   applyUserDataChange,
   COMPARISON_POINTS_MAX,
   comparisonsOf,
+  contactRemovalsOf,
   contactsOf,
   effectiveSettings,
   initialUserData,
@@ -412,14 +413,53 @@ describe("mergeUserData", () => {
     expect(raw.contacts[0]?.conflict).toBe(true);
     const removed = applyUserDataChange(verified, {
       contacts: [
-        { kind: "remove", userId: ALICE },
-        { kind: "remove", userId: ALICE },
+        {
+          kind: "remove",
+          userId: ALICE,
+          removedAt: "2026-10-25T09:00:00.000Z",
+        },
+        {
+          kind: "remove",
+          userId: ALICE,
+          removedAt: "2026-10-25T09:30:00.000Z",
+        },
       ],
     });
     expect(contactsOf(removed).map((c) => c.userId)).toEqual([BOB]);
+    // One removal mark per contact, the later one; verifying clears it.
+    expect(contactRemovalsOf(removed)).toEqual([
+      { userId: ALICE, at: "2026-10-25T09:30:00.000Z" },
+    ]);
+    expect(
+      contactRemovalsOf(
+        applyUserDataChange(removed, {
+          contacts: [
+            {
+              kind: "verify",
+              userId: ALICE,
+              email: "alice@example.com",
+              fingerprint: FP_A,
+              fingerprint2: FP_B,
+              verifiedAt: "2026-10-25T10:00:00.000Z",
+            },
+          ],
+        }),
+      ),
+    ).toEqual([]);
+    expect(() =>
+      applyUserDataChange(verified, {
+        contacts: [{ kind: "remove", userId: ALICE, removedAt: "later" }],
+      }),
+    ).toThrow();
     expect(() =>
       applyUserDataChange(raw, {
-        contacts: [{ kind: "remove", userId: "nope" }],
+        contacts: [
+          {
+            kind: "remove",
+            userId: "nope",
+            removedAt: "2026-10-25T09:00:00.000Z",
+          },
+        ],
       }),
     ).toThrow();
     expect(() =>
@@ -637,15 +677,25 @@ describe("comparisons", () => {
     expect(comparisonsOf(one, VAULT)).toEqual({
       points: [point(3, A), point(4, B)],
       match: { version: 2, at: AT, partner: ALICE },
+      dismissed: [],
     });
     const two = applyUserDataChange(one, {
       compared: { [VAULT]: { remove: [{ version: 3, code: A }] } },
     });
     expect(comparisonsOf(two, VAULT).points).toEqual([point(4, B)]);
     expect(comparisonsOf(two, VAULT).match?.version).toBe(2);
+    // A removed point stays marked as removed, until it is added again.
+    expect(comparisonsOf(two, VAULT).dismissed).toEqual([
+      { version: 3, code: A },
+    ]);
+    const three = applyUserDataChange(two, {
+      compared: { [VAULT]: { add: [point(3, A, LATER)] } },
+    });
+    expect(comparisonsOf(three, VAULT).dismissed).toEqual([]);
     expect(comparisonsOf(base, VAULT)).toEqual({
       points: [],
       match: undefined,
+      dismissed: [],
     });
   });
 
@@ -670,6 +720,7 @@ describe("comparisons", () => {
     expect(comparisonsOf(raw, VAULT)).toEqual({
       points: [point(3, A)],
       match: undefined,
+      dismissed: [],
     });
     const next = applyUserDataChange(raw, {
       compared: { [VAULT]: { add: [point(4, B)] } },

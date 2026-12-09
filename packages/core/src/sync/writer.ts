@@ -655,8 +655,23 @@ export class WriteOperation {
     if (this.#mode !== "update")
       state.manifest = verifyManifest(state, undefined);
     const mf = state.manifestFloor;
+    // The root this batch wrote is a point: another with its `seq` differs.
+    const rootId = manifestIds(state.id).root;
+    const written = state.objects.get(rootId);
+    const rootHash = state.served.get(rootId)?.hash;
+    const mh: [number, string] | undefined =
+      written && rootHash !== undefined && obj[rootId] !== undefined
+        ? [written.seq, rootHash]
+        : undefined;
     await this.#context.marks.raise(this.#context.userId, {
-      vaults: { [state.id]: { rev: 0, obj, ...(mf > 0 ? { mf } : {}) } },
+      vaults: {
+        [state.id]: {
+          rev: 0,
+          obj,
+          ...(mf > 0 ? { mf } : {}),
+          ...(mh ? { mh } : {}),
+        },
+      },
     });
   }
 

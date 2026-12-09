@@ -127,6 +127,12 @@ export class VaultState {
   /** Highest root `seq` this device has seen; the next one goes above. */
   manifestFloor = 0;
   /**
+   * The key version a reloaded vault list still named while manifest
+   * objects carried a higher one: no rotation explains them, so they
+   * count as differing (see `pullVault`).
+   */
+  newKeyListed: number | undefined = undefined;
+  /**
    * When this device last confirmed the vault (Unix ms, `0` = never);
    * `undefined` while its marks predate confirmations.
    */
@@ -210,7 +216,13 @@ export function decode(
     },
   });
   if (!keys.hasVaultKey(vaultId, object.key_version))
-    return corrupt(object.key_version < keyVersion ? "old_key" : "no_key");
+    return corrupt(
+      object.key_version < keyVersion
+        ? "old_key"
+        : object.key_version > keyVersion
+          ? "new_key"
+          : "no_key",
+    );
   if (object.data === null)
     return corrupt(object.deleted ? "dropped" : "no_data");
   const data = object.data;
@@ -415,12 +427,29 @@ export async function pullVault(
   checkRootMark(state, marks);
   // The whole delivered state against the manifest, never single pages.
   state.manifest = verifyManifest(state, marks);
+  if (state.manifest.status === "unknown" && hasNewKeyManifest(state)) {
+    // Manifest objects above the listed key version: a rotation committed
+    // since the list was loaded, or a server relabelling them to hide what
+    // it withholds. The list once more tells which.
+    const listed = (await context.api.vaults()).find(
+      (s) => s.vault_id === state.id,
+    );
+    if (listed && listed.vault_key_version <= state.summary.vault_key_version) {
+      state.newKeyListed = state.summary.vault_key_version;
+      state.manifest = verifyManifest(state, marks);
+    }
+  }
   const root = currentRoot(state);
   const mf =
     root && !root.entry.rollback
       ? Math.max(rootFloor(state, marks), root.entry.seq)
       : rootFloor(state, marks);
   state.manifestFloor = Math.max(state.manifestFloor, mf);
+  // A verified root is a point too: another root with its `seq` differs.
+  const point: [number, string] | undefined =
+    root && !root.entry.rollback && state.manifest.rootHash !== undefined
+      ? [root.entry.seq, state.manifest.rootHash]
+      : undefined;
   await context.marks.raise(context.userId, {
     vaults: {
       [state.id]: {
@@ -428,11 +457,20 @@ export async function pullVault(
         kv,
         obj: applier.raised,
         ...(state.manifestFloor > 0 ? { mf: state.manifestFloor } : {}),
+        ...(point ? { mh: point } : {}),
         // Marks of this version always carry a confirmation time.
         ft: 0,
       },
     },
   });
+}
+
+/** A manifest object labelled above the vault's current key version. */
+function hasNewKeyManifest(state: VaultState): boolean {
+  const ids = manifestIds(state.id);
+  return [ids.root, ...ids.shards].some(
+    (id) => state.corrupt.get(id)?.reason === "new_key",
+  );
 }
 
 /**

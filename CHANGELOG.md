@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+Upgrading (incompatible, for installations without data worth keeping): needs a server whose token refresh reports `user_id` and that reads attestations of user data of version 2. Device marks, attestations and confirmations from before are not carried over: a device warns once about its account data or databases until it is confirmed again.
+
 Upgrading: needs a server that reports `features.manifest`; with an older server databases stay "unverified". Tabs opened before the update stop syncing a database once it has a manifest and cannot save there; reloading the page fixes this.
 
 Freshness attestations need a server that reports `features.freshness`; with an older server nothing is uploaded, and a new device shows its databases as unconfirmed until "Understood". Confirmations by another device need a server that reports `features.confirmation`; otherwise they are not offered. Strict mode applies with any server. Devices that synced before this version count their state as confirmed once, at the first sync after the update.
@@ -14,6 +16,11 @@ Signed roles need a server that reports `features.roles`; with an older server t
 
 ### Security
 
+- Account data and manifest roots are bound to their content, not only to their counters: attestations, confirmations by another device and the device marks carry content hashes. A copy with the same `seq` as one seen, attested or confirmed (another device kept on an old state, or concurrent writers) is a fork with the rollback warning. A new device in strict mode can no longer be confirmed through a sibling of the account data that turned strict mode on, and a confirmation no longer lets a sibling manifest root pass as verified.
+- A forked copy of the account data with a higher `seq` no longer removes a confirmed comparison point (it is written again unless another device marked it as removed) and no longer undoes a contact this device verified or removed without a later decision (it shows the rollback warning instead).
+- A manifest root labelled with a key version above the database's is a mismatch once the vault list, loaded again, names no newer key version, instead of an unreadable manifest without a warning.
+- Auto-lock, the lock of a hidden tab and clipboard clearing never get weaker through account data that is rolled back, unconfirmed or corrupt: per setting the stricter of the account data and the values at its last confirmation on this device applies. Own changes apply at once.
+- An access token of another account is never taken, neither from a refresh nor from another tab: a request prepared for one account is not sent with the token of an account signed in meanwhile in the same browser profile.
 - The self-check of a KDBX export reads the file back with a limit of its own (1 GiB of attachments plus 128 MiB). It used the 128 MiB limit for imports, so every export of a database with more than about 128 MiB of attachments failed.
 - Account data reloads run one after the other. Two overlapping reloads could check their copies against the same marks, so a server answering the first with a newer copy and the second with an older one got the older copy installed last without a rollback warning. An older copy no longer replaces one this device wrote meanwhile.
 - A sign-in, second factor, registration or recovery whose answer arrives after this tab logged out (or learned that another tab did) no longer signs in again: the new session is revoked at once and the call fails as `session_invalid`.

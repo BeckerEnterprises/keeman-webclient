@@ -25,7 +25,7 @@ const session = useSessionStore();
 const shown = ref(false);
 
 async function copy(): Promise<void> {
-  await copySecret(props.value, session.settings.clipboardClearSeconds);
+  await copySecret(props.value, session.lockPolicy.clipboardClearSeconds);
 }
 </script>
 

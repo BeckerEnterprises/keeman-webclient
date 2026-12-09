@@ -22,7 +22,7 @@ const code = computed(() =>
 
 async function copy(): Promise<void> {
   if (code.value !== undefined)
-    await copySecret(code.value, session.settings.clipboardClearSeconds);
+    await copySecret(code.value, session.lockPolicy.clipboardClearSeconds);
 }
 </script>
 

@@ -94,9 +94,10 @@ describe("rollback marks", () => {
       vaults: { [VAULT]: { rev: 5, obj: { [OBJ]: 3 } } },
     });
     await marks.replaceVault(U(1), VAULT, { rev: 1, obj: { [OBJ]: 1 } });
-    await marks.replaceUserData(U(1), [1, 1]);
+    await marks.replaceUserData(U(1), [1, 1], [1, "H".repeat(43)]);
     expect(await marks.read(U(1))).toEqual({
       ud: [1, 1],
+      uh: [1, "H".repeat(43)],
       vaults: { [VAULT]: { rev: 1, obj: { [OBJ]: 1 } } },
     });
     await marks.forgetVault(U(1), VAULT);
@@ -136,9 +137,10 @@ describe("stored marks", () => {
       obj: { [OBJ]: 2 },
     });
     await marks.replaceVault(U(1), VAULT, { rev: 1, obj: {} });
-    await marks.replaceUserData(U(1), [0, 0]);
+    await marks.replaceUserData(U(1), [0, 0], [1, "H".repeat(43)]);
     expect(await other.read(U(1))).toEqual({
       ud: [0, 0],
+      uh: [1, "H".repeat(43)],
       vaults: { [VAULT]: { rev: 9, obj: {} } },
     });
     await marks.forgetVault(U(1), VAULT);
@@ -452,6 +454,42 @@ describe("confirmation of user_data", () => {
         { uf: 2, fs: false, vaults: {} },
       ),
     ).toEqual({ uf: 3, fs: true, vaults: {} });
+  });
+
+  it("keeps the lock floors with the later uf and drops a broken one", async () => {
+    expect(
+      mergeMarks(
+        { uf: 1, ls: [1, 0, 5], vaults: {} },
+        { uf: 2, ls: [30, null, null], vaults: {} },
+      ),
+    ).toEqual({ uf: 2, ls: [30, null, null], vaults: {} });
+    expect(
+      mergeMarks({ uf: 1, ls: [1, 0, 5], vaults: {} }, { uf: 2, vaults: {} }),
+    ).toEqual({ uf: 2, ls: [1, 0, 5], vaults: {} });
+    const store = memoryStore();
+    await storedSyncMarks(store, lock).raise(USER, {
+      uf: 5,
+      ls: [1, null, 5],
+      vaults: {},
+    });
+    expect(await storedSyncMarks(store, lock).read(USER)).toMatchObject({
+      ls: [1, null, 5],
+    });
+    for (const ls of [
+      [0, null, null],
+      [1, 1441, null],
+      [1, null, 4],
+      [1, 0],
+    ]) {
+      store.text = JSON.stringify({
+        v: 1,
+        users: { [USER]: { uf: 5, ls, vaults: {} } },
+      });
+      expect(await storedSyncMarks(store, lock).read(USER)).toEqual({
+        uf: 5,
+        vaults: {},
+      });
+    }
   });
 
   it("stores strict mode and stays strict where it is no boolean", async () => {

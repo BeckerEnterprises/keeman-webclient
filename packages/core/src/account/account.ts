@@ -54,7 +54,11 @@ import { KeyStore, type AccountKeyMaterial } from "../crypto/keystore";
 import { normalizeEmail } from "../crypto/normalize";
 import { decryptUserData, encryptUserData } from "../crypto/objects";
 import { systemRandomness } from "../crypto/random";
-import { signFreshness, type UserDataFreshness } from "../crypto/freshness";
+import {
+  signFreshness,
+  userDataHash,
+  type UserDataFreshness,
+} from "../crypto/freshness";
 import {
   CONFIRMATION_NONCE_BYTES,
   readConfirmation,
@@ -75,12 +79,17 @@ import {
 import {
   applyUserDataChange,
   effectiveSettings,
+  contactRemovalsOf,
   initialUserData,
   inspectUserData,
   isRecoveryKeyConfirmed,
   mergeUserData,
+  lockSettingsOf,
   SETTING_DEFAULTS,
+  stricterLock,
+  type LockSettings,
   USER_DATA_SCHEMA,
+  type ContactChange,
   type Language,
   type Settings,
   type SettingsChange,
@@ -101,8 +110,11 @@ import { contactViews, type ContactView } from "../sharing/contacts";
 import { SyncEngine, type SyncEngineOptions } from "../sync/engine";
 import { SyncError } from "../sync/errors";
 import {
+  CONFLICTING_HASH,
+  contradicts,
   inMemorySyncMarks,
   isUserDataOlder,
+  type ContactDecision,
   type SyncMarks,
   type UserMarks,
 } from "../sync/marks";
@@ -213,6 +225,49 @@ const FINAL_REGISTRATION_CODES = new Set([
   "conflict",
 ]);
 
+/** Contact changes as decisions to remember: `1` verified, `0` removed. */
+function decisionsOf(
+  changes: readonly ContactChange[],
+): Record<string, ContactDecision> {
+  const decisions: Record<string, ContactDecision> = {};
+  for (const change of changes)
+    decisions[change.userId] =
+      change.kind === "verify"
+        ? [1, Date.parse(change.verifiedAt)]
+        : [0, Date.parse(change.removedAt)];
+  return decisions;
+}
+
+/**
+ * Whether user_data undoes a contact decision of this device without a
+ * later one: a verified contact missing or verified only before, a removed
+ * one there with an earlier verification. A later decision of another
+ * device (or a merge that saw both, `conflict`) is no fork.
+ */
+function undoesDecisions(
+  decisions: Record<string, ContactDecision> | undefined,
+  raw: JsonObject,
+): boolean {
+  if (!decisions) return false;
+  const contacts = new Map(contactsOf(raw).map((c) => [c.userId, c]));
+  const removed = new Map(
+    contactRemovalsOf(raw).map((r) => [r.userId, Date.parse(r.at)]),
+  );
+  return Object.entries(decisions).some(([userId, [kind, at]]) => {
+    const contact = contacts.get(userId);
+    if (contact?.conflict === true) return false;
+    const verifiedAt = contact ? Date.parse(contact.verifiedAt) : undefined;
+    if (kind === 1)
+      return !(
+        (verifiedAt !== undefined && verifiedAt >= at) ||
+        (removed.get(userId) ?? 0) >= at
+      );
+    return (
+      contact !== undefined && !(verifiedAt !== undefined && verifiedAt >= at)
+    );
+  });
+}
+
 /** The floor of user_data: the marks, raised by an own attestation. */
 function userDataFloor(
   marks: UserMarks,
@@ -245,6 +300,8 @@ function validKdf(value: unknown): KdfParams {
 
 interface UserDataSlot {
   revision: number;
+  /** `userDataHash` of the ciphertext as delivered or written. */
+  hash: string;
   state: UserDataState;
   /** Older than seen before: read-only until acknowledged. */
   rollback: boolean;
@@ -293,6 +350,12 @@ export class Account {
   #periodFloor: number | undefined;
   /** Strict mode at this device's last confirmation (`fs` of the marks). */
   #strictFloor: boolean | undefined;
+  /**
+   * Lock and clipboard settings at the last confirmation of user_data
+   * (marks `ls`): a rolled back, unconfirmed or corrupt user_data cannot
+   * weaken them.
+   */
+  #lockFloor: LockSettings | undefined;
   /** Whether the server offers confirmations by another device, asked once. */
   #confirmationFeature: Promise<boolean> | undefined;
   /** The own open request; its nonce never leaves memory. */
@@ -300,7 +363,7 @@ export class Account {
   /** No marks for the account on this device at the unlock. */
   #newDevice = false;
   /** The last uploaded attestation of user_data. */
-  #userDataAttested: { at: number; seq: number } | undefined;
+  #userDataAttested: { at: number; seq: number; hash: string } | undefined;
   /** The time of an attestation of user_data the user overruled. */
   #userDataOverruled: number | undefined;
   /**
@@ -353,6 +416,19 @@ export class Account {
     return state?.status === "ok"
       ? effectiveSettings(state.raw)
       : { ...SETTING_DEFAULTS };
+  }
+
+  /**
+   * The lock and clipboard settings that apply on this device: per setting
+   * the stricter of user_data (its defaults while corrupt) and the values
+   * at its last confirmation here (the defaults without one). Loosening
+   * them thus takes effect only once user_data is confirmed.
+   */
+  get lockSettings(): LockSettings {
+    return stricterLock(
+      lockSettingsOf(this.settings),
+      this.#lockFloor ?? lockSettingsOf(SETTING_DEFAULTS),
+    );
   }
 
   get recoveryKeyConfirmed(): boolean {
@@ -447,7 +523,15 @@ export class Account {
 
   async removeContact(userId: string): Promise<void> {
     this.#requireContactsWritable();
-    await this.#updateUserData({ contacts: [{ kind: "remove", userId }] });
+    await this.#updateUserData({
+      contacts: [
+        {
+          kind: "remove",
+          userId,
+          removedAt: new Date(this.#now()).toISOString(),
+        },
+      ],
+    });
     this.#engine?.contactsChanged();
   }
 
@@ -497,11 +581,16 @@ export class Account {
           this.#adopt(material, data);
           // Made on this device: its user_data is current, and other
           // devices learn so from the attestation.
-          await this.#marks.raise(material.userId, {
-            uf: this.#now(),
-            fd: SETTING_DEFAULTS.freshnessDays,
-            vaults: {},
-          });
+          const slot = this.#userData;
+          if (slot?.state.status === "ok") {
+            const seq = seqOf(slot.state.raw);
+            await this.#marks.raise(material.userId, {
+              ud: [slot.revision, seq],
+              uh: [seq, slot.hash],
+              vaults: {},
+            });
+            await this.#confirmUserData(epoch, material.userId, slot);
+          }
           await this.#attestUserData().catch(() => undefined);
         },
       });
@@ -547,6 +636,8 @@ export class Account {
       email: string;
       kdf: KdfParams;
       revision: number;
+      /** The ciphertext of user_data. */
+      data: string;
       userData: JsonObject | undefined;
     },
   ): void {
@@ -556,6 +647,7 @@ export class Account {
     this.#kdf = data.kdf;
     this.#userData = {
       revision: data.revision,
+      hash: userDataHash(material.userId, data.data),
       state: inspectUserData(data.userData),
       rollback: false,
       stale: false,
@@ -747,6 +839,7 @@ export class Account {
     this.#signingKeyMissing = unlocked.signingKey === "missing";
     this.#userData = {
       revision: me.user_data.revision,
+      hash: userDataHash(me.user_id, me.user_data.data),
       state: inspectUserData(unlocked.userData),
       rollback: false,
       stale: false,
@@ -814,14 +907,31 @@ export class Account {
     // user_data says, also when it is corrupt.
     this.#periodFloor = marks.fd;
     this.#strictFloor = marks.fs;
+    this.#lockFloor = marks.ls && {
+      autoLockMinutes: marks.ls[0],
+      lockOnHiddenMinutes: marks.ls[1],
+      clipboardClearSeconds: marks.ls[2],
+    };
     if (slot.state.status !== "ok") return { rollback: false, stale: false };
     const seq = seqOf(slot.state.raw);
     const attestation = slot.attestation;
     if (attestation)
-      await this.#marks.raise(userId, { ud: [0, attestation.seq], vaults: {} });
+      await this.#marks.raise(userId, {
+        ud: [0, attestation.seq],
+        uh: [attestation.seq, attestation.hash],
+        vaults: {},
+      });
     this.#current(epoch);
+    // Older, or another copy with the same `seq` than one seen or attested
+    // (a fork: concurrent writers, or a device kept on an old state).
     if (
-      isUserDataOlder(userDataFloor(marks, attestation), slot.revision, seq)
+      isUserDataOlder(userDataFloor(marks, attestation), slot.revision, seq) ||
+      contradicts(
+        [marks.uh, attestation && [attestation.seq, attestation.hash]],
+        seq,
+        slot.hash,
+      ) ||
+      undoesDecisions(marks.cd, slot.state.raw)
     ) {
       slot.rollback = true;
       slot.state = { ...slot.state, readOnly: true };
@@ -837,6 +947,7 @@ export class Account {
     // times.
     await this.#marks.raise(userId, {
       ud: [slot.revision, seq],
+      uh: [seq, slot.hash],
       ...(marks.uf === undefined ? { uf: 0 } : {}),
       vaults: {},
     });
@@ -849,8 +960,13 @@ export class Account {
     const strict =
       effectiveSettings(slot.state.raw).requireConfirmation ||
       marks.fs === true;
+    // Fulfilled by a higher `seq`, or the same one with the same content.
+    const fulfilled =
+      attestation !== undefined &&
+      (seq > attestation.seq ||
+        (seq === attestation.seq && slot.hash === attestation.hash));
     const attested =
-      attestation && seq >= attestation.seq && !strict
+      attestation && fulfilled && !strict
         ? (attestedAt(attestation.time, now) ?? 0)
         : 0;
     const basis = transition ? now : Math.max(marks.uf ?? 0, attested);
@@ -882,10 +998,12 @@ export class Account {
       this.#userDataOverruled = Date.parse(slot.attestation.time);
     slot.attestation = undefined;
     this.#userDataAttested = undefined;
-    await this.#marks.replaceUserData(userId, [
-      slot.revision,
-      seqOf(slot.state.raw),
-    ]);
+    const seq = seqOf(slot.state.raw);
+    await this.#marks.replaceUserData(
+      userId,
+      [slot.revision, seq],
+      [seq, slot.hash],
+    );
     this.#current(epoch);
     slot.rollback = false;
     slot.state = {
@@ -950,6 +1068,7 @@ export class Account {
     this.#confirmationFeature = undefined;
     this.#periodFloor = undefined;
     this.#strictFloor = undefined;
+    this.#lockFloor = undefined;
     this.#request = undefined;
     this.#newDevice = false;
     this.#userDataAttested = undefined;
@@ -1171,6 +1290,7 @@ export class Account {
     this.#signingKeyMissing = unlocked.signingKey === "missing";
     this.#userData = {
       revision: me.user_data.revision,
+      hash: userDataHash(me.user_id, me.user_data.data),
       state: inspectUserData(unlocked.userData),
       rollback: false,
       stale: false,
@@ -1259,6 +1379,7 @@ export class Account {
     this.#current(epoch);
     const next: UserDataSlot = {
       revision,
+      hash: userDataHash(userId, data),
       state: inspectUserData(content),
       rollback: false,
       stale: false,
@@ -1266,7 +1387,11 @@ export class Account {
       confirmedSince: undefined,
     };
     this.#userData = next;
-    await this.#marks.raise(userId, { ud: [revision, seq], vaults: {} });
+    await this.#marks.raise(userId, {
+      ud: [revision, seq],
+      uh: [seq, next.hash],
+      vaults: {},
+    });
     // Written on this device: current, like after any own write.
     await this.#confirmUserData(epoch, userId, next);
     this.#current(epoch);
@@ -1297,6 +1422,7 @@ export class Account {
         this.#current(epoch);
         this.#userData = {
           revision: newRevision,
+          hash: userDataHash(userId, data),
           state: { status: "ok", raw: local, readOnly: false },
           rollback: false,
           stale: false,
@@ -1305,8 +1431,13 @@ export class Account {
         };
         await this.#marks.raise(userId, {
           ud: [newRevision, seqOf(local)],
+          uh: [seqOf(local), userDataHash(userId, data)],
+          ...(change.contacts ? { cd: decisionsOf(change.contacts) } : {}),
           vaults: {},
         });
+        this.#current(epoch);
+        // Written on this device: confirmed, with its settings as floors.
+        await this.#confirmUserData(epoch, userId, this.#userData);
         void this.#attestUserData().catch(() => undefined);
         return;
       } catch (error) {
@@ -1369,6 +1500,7 @@ export class Account {
   #delivered(me: Me, userId: string): UserDataSlot {
     return {
       revision: me.user_data.revision,
+      hash: userDataHash(userId, me.user_data.data),
       state: inspectUserData(this.#decryptUserData(userId, me)),
       rollback: false,
       stale: false,
@@ -1564,15 +1696,22 @@ export class Account {
     const settings = effectiveSettings(slot.state.raw);
     const days = settings.freshnessDays;
     const strict = settings.requireConfirmation;
+    const lock = lockSettingsOf(settings);
     await this.#marks.raise(userId, {
       uf: now,
       fd: days,
       fs: strict,
+      ls: [
+        lock.autoLockMinutes,
+        lock.lockOnHiddenMinutes,
+        lock.clipboardClearSeconds,
+      ],
       vaults: {},
     });
     this.#current(epoch);
     this.#periodFloor = days;
     this.#strictFloor = strict;
+    this.#lockFloor = lock;
     slot.confirmedSince = now;
     this.#markStale(slot, false);
   }
@@ -1612,7 +1751,12 @@ export class Account {
     const seq = seqOf(slot.state.raw);
     const now = this.#now();
     const last = this.#userDataAttested;
-    if (last && last.seq >= seq && now - last.at < RENEW_AFTER_MS) return;
+    if (
+      last &&
+      (last.seq > seq || (last.seq === seq && last.hash === slot.hash)) &&
+      now - last.at < RENEW_AFTER_MS
+    )
+      return;
     const signed = this.#keys.useSigningKey((secretKey) =>
       signFreshness(
         {
@@ -1620,11 +1764,12 @@ export class Account {
           userId,
           time: new Date(now).toISOString(),
           seq,
+          hash: slot.hash,
         },
         secretKey,
       ),
     );
-    this.#userDataAttested = { at: now, seq };
+    this.#userDataAttested = { at: now, seq, hash: slot.hash };
     try {
       await this.#api.putUserDataFreshness(signed);
     } catch {
@@ -1814,12 +1959,20 @@ export class Account {
     const marks = await this.#marks.read(userId);
     this.#current(epoch);
     const ud = marks.ud;
+    const uh = marks.uh;
     const content: ConfirmationContent = {
+      // Only with the content hash of that `seq`: a counter alone would let
+      // a copy with the same `seq` pass on the other device.
       userData:
-        ud && ud[0] >= 1 && ud[1] >= 1
+        ud &&
+        ud[0] >= 1 &&
+        ud[1] >= 1 &&
+        uh?.[0] === ud[1] &&
+        uh[1] !== CONFLICTING_HASH
           ? {
               rev: ud[0],
               seq: ud[1],
+              hash: uh[1],
               at:
                 this.#userDataConfirmed() && marks.uf
                   ? new Date(marks.uf).toISOString()
@@ -1891,6 +2044,7 @@ export class Account {
         obj: v.mf !== null ? { [manifestIds(v.vaultId).root]: v.mf } : {},
         ...(v.kv !== null ? { kv: v.kv } : {}),
         ...(v.mf !== null ? { mf: v.mf } : {}),
+        ...(v.mh !== null ? { mh: [v.mh.seq, v.mh.hash] } : {}),
         ft: time(v.at),
       };
       if (v.rl || v.cp.length > 0)
@@ -1900,7 +2054,9 @@ export class Account {
     // With the floor always a confirmation time (0 = never), so that it is
     // not taken for marks from before confirmation times.
     await this.#marks.raise(userId, {
-      ...(ud ? { ud: [ud.rev, ud.seq], uf: time(ud.at) } : {}),
+      ...(ud
+        ? { ud: [ud.rev, ud.seq], uh: [ud.seq, ud.hash], uf: time(ud.at) }
+        : {}),
       vaults,
     });
     return points;
@@ -2565,6 +2721,7 @@ interface RegistrationSteps {
       email: string;
       kdf: KdfParams;
       revision: number;
+      data: string;
       userData: JsonObject | undefined;
     },
   ): Promise<void>;
@@ -2613,6 +2770,7 @@ export class PendingRegistration {
     this.#inFlight = true;
     try {
       let revision = 1;
+      let data = this.#request.user_data;
       let userData: JsonObject | undefined = this.#userData;
       try {
         await this.#steps.register(this.#body);
@@ -2632,6 +2790,7 @@ export class PendingRegistration {
           material,
         );
         revision = existing.me.user_data.revision;
+        data = existing.me.user_data.data;
         userData = existing.userData;
       }
       try {
@@ -2639,6 +2798,7 @@ export class PendingRegistration {
           email: this.#request.email,
           kdf: validateKdfParams(this.#request.kdf),
           revision,
+          data,
           userData,
         });
       } catch (error) {

@@ -29,6 +29,12 @@ export interface VaultMarks {
    */
   mf?: number;
   /**
+   * `seq` and hash of the highest manifest root this device verified or
+   * got from an own attestation or a confirmation: a root with the same
+   * `seq` and another hash is never honest (every write raises it).
+   */
+  mh?: ContentPoint;
+  /**
    * Version and hash of the newest roles statement checked on this device;
    * only "understood" at a roles warning lowers it.
    */
@@ -41,8 +47,8 @@ export interface VaultMarks {
   /**
    * The comparison points of the vault: version, state code and the
    * `user_data` `seq` they were last seen or written in (`0`: not yet).
-   * Only acknowledging, a satisfied point or newer `user_data` without the
-   * point removes one.
+   * Only acknowledging, a satisfied point or newer `user_data` that marks
+   * the point as removed takes one away.
    */
   cp?: ComparisonMark[];
   /** Object ID → `seq`; negative: a tombstone with this `seq`. */
@@ -51,16 +57,64 @@ export interface VaultMarks {
 
 export type ComparisonMark = [number, string, number];
 
+/** A counter and the hash of the content that carried it. */
+export type ContentPoint = [number, string];
+
 export interface UserMarks {
   /** Revision and `seq` of `user_data`. */
   ud?: [number, number];
+  /**
+   * `seq` and content hash of the highest `user_data` seen: another copy
+   * with the same `seq` is a fork.
+   */
+  uh?: ContentPoint;
   /** When this device last confirmed `user_data` (Unix ms); `0` = never. */
   uf?: number;
   /** The confirmation period in days that applied at `uf`. */
   fd?: number;
   /** Whether strict mode applied at `uf`. */
   fs?: boolean;
+  /**
+   * Contact decisions written on this device: per account `1` verified or
+   * `0` removed, and when (Unix ms). A delivered user_data that undoes one
+   * without a later decision is a fork, not a change of mind.
+   */
+  cd?: Record<string, ContactDecision>;
+  /**
+   * Auto-lock minutes, hidden-tab lock minutes and clipboard seconds that
+   * applied at `uf` (`null`: off); the stricter of these and what user_data
+   * says applies.
+   */
+  ls?: LockMarks;
   vaults: Record<string, VaultMarks>;
+}
+
+export type LockMarks = [number, number | null, number | null];
+
+export type ContactDecision = [0 | 1, number];
+
+/** At most this many contact decisions per account on the device. */
+export const MARKS_MAX_DECISIONS = 256;
+
+/** The later decision per contact, at most the limit (the latest kept). */
+function unitedDecisions(
+  a: Record<string, ContactDecision> | undefined,
+  b: Record<string, ContactDecision> | undefined,
+): Record<string, ContactDecision> | undefined {
+  if (!a && !b) return undefined;
+  const all = new Map<string, ContactDecision>();
+  for (const [id, d] of [
+    ...Object.entries(a ?? {}),
+    ...Object.entries(b ?? {}),
+  ]) {
+    const known = all.get(id);
+    if (!known || d[1] > known[1]) all.set(id, [d[0], d[1]]);
+  }
+  return Object.fromEntries(
+    [...all.entries()]
+      .sort((x, y) => x[1][1] - y[1][1])
+      .slice(-MARKS_MAX_DECISIONS),
+  );
 }
 
 /** Where the marks of all accounts on this device live (`keeman.syncSeen`). */
@@ -74,7 +128,11 @@ export interface SyncMarks {
     vaultId: string,
     marks: VaultMarks,
   ): Promise<boolean>;
-  replaceUserData(userId: string, ud: [number, number]): Promise<boolean>;
+  replaceUserData(
+    userId: string,
+    ud: [number, number],
+    uh: ContentPoint,
+  ): Promise<boolean>;
   /** Replaces the owners of a vault. */
   rememberOwners(
     userId: string,
@@ -117,6 +175,39 @@ export function isOlder(
 
 export function higherMark(a: number | undefined, b: number): number {
   return a === undefined || rank(b) > rank(a) ? b : a;
+}
+
+/**
+ * Stands for two different hashes at one counter: never the canonical
+ * Base64url of 32 bytes (the last character carries two zero bits), so
+ * every content with this counter contradicts it.
+ */
+export const CONFLICTING_HASH = "-".repeat(43);
+
+/**
+ * The higher of two points. At the same counter with another hash the own
+ * devices saw two contents, a fork: the counter is then marked as such.
+ */
+export function higherPoint(
+  a: ContentPoint | undefined,
+  b: ContentPoint | undefined,
+): ContentPoint | undefined {
+  if (!a) return b ? [b[0], b[1]] : undefined;
+  if (!b || b[0] < a[0]) return [a[0], a[1]];
+  if (b[0] === a[0]) return [a[0], a[1] === b[1] ? a[1] : CONFLICTING_HASH];
+  return [b[0], b[1]];
+}
+
+/**
+ * Whether content with this counter and hash contradicts a point: same
+ * counter, another hash.
+ */
+export function contradicts(
+  points: readonly (ContentPoint | undefined)[],
+  n: number,
+  hash: string,
+): boolean {
+  return points.some((p) => p !== undefined && p[0] === n && p[1] !== hash);
 }
 
 export function isUserDataOlder(
@@ -194,6 +285,10 @@ export function mergeMarks(a: UserMarks, b: UserMarks): UserMarks {
     const [br, bs] = b.ud ?? [0, 0];
     result.ud = [Math.max(ar, br), Math.max(as, bs)];
   }
+  const uh = higherPoint(a.uh, b.uh);
+  if (uh) result.uh = uh;
+  const cd = unitedDecisions(a.cd, b.cd);
+  if (cd) result.cd = cd;
   if (a.uf !== undefined || b.uf !== undefined) {
     const later = b.uf !== undefined && (a.uf === undefined || b.uf > a.uf);
     const source = later ? b : a;
@@ -203,6 +298,8 @@ export function mergeMarks(a: UserMarks, b: UserMarks): UserMarks {
     if (fd !== undefined) result.fd = fd;
     const fs = source.fs ?? other.fs;
     if (fs !== undefined) result.fs = fs;
+    const ls = source.ls ?? other.ls;
+    if (ls !== undefined) result.ls = [ls[0], ls[1], ls[2]];
   }
   for (const id of new Set([
     ...Object.keys(a.vaults),
@@ -216,6 +313,7 @@ export function mergeMarks(a: UserMarks, b: UserMarks): UserMarks {
     const kv = Math.max(left?.kv ?? 0, right?.kv ?? 0);
     const ow = left?.ow ?? right?.ow;
     const mf = Math.max(left?.mf ?? 0, right?.mf ?? 0);
+    const mh = higherPoint(left?.mh, right?.mh);
     const rl = higherRoles(left?.rl, right?.rl);
     const ft = maxDefined(left?.ft, right?.ft);
     const cp = unitedComparisons(left?.cp, right?.cp);
@@ -224,6 +322,7 @@ export function mergeMarks(a: UserMarks, b: UserMarks): UserMarks {
       ...(kv > 0 ? { kv } : {}),
       ...(ow ? { ow: [...ow] } : {}),
       ...(mf > 0 ? { mf } : {}),
+      ...(mh ? { mh } : {}),
       ...(rl ? { rl } : {}),
       ...(ft !== undefined ? { ft } : {}),
       ...(cp?.length ? { cp } : {}),
@@ -247,12 +346,14 @@ function replacing(
   marks: VaultMarks,
 ): VaultMarks {
   const mf = Math.max(current?.mf ?? 0, marks.mf ?? 0);
+  const mh = higherPoint(current?.mh, marks.mh);
   const rl = higherRoles(current?.rl, marks.rl);
   const ft = maxDefined(current?.ft, marks.ft);
   const cp = unitedComparisons(current?.cp, marks.cp);
   return copyVault({
     ...marks,
     ...(mf > 0 ? { mf } : {}),
+    ...(mh ? { mh } : {}),
     ...(rl ? { rl } : {}),
     ...(ft !== undefined ? { ft } : {}),
     ...(cp?.length ? { cp } : {}),
@@ -265,6 +366,7 @@ function copyVault(marks: VaultMarks): VaultMarks {
     ...(marks.kv !== undefined ? { kv: marks.kv } : {}),
     ...(marks.ow !== undefined ? { ow: [...marks.ow] } : {}),
     ...(marks.mf !== undefined ? { mf: marks.mf } : {}),
+    ...(marks.mh !== undefined ? { mh: [marks.mh[0], marks.mh[1]] } : {}),
     ...(marks.rl !== undefined ? { rl: [marks.rl[0], marks.rl[1]] } : {}),
     ...(marks.ft !== undefined ? { ft: marks.ft } : {}),
     ...(marks.cp !== undefined
@@ -340,9 +442,12 @@ export function inMemorySyncMarks(): SyncMarks {
       users.set(userId, current);
       return Promise.resolve(true);
     },
-    replaceUserData: (userId, ud) => {
+    replaceUserData: (userId, ud, uh) => {
       const current = get(userId);
       current.ud = [ud[0], ud[1]];
+      current.uh = [uh[0], uh[1]];
+      // The delivered user_data counts as is: earlier decisions are moot.
+      Reflect.deleteProperty(current, "cd");
       users.set(userId, current);
       return Promise.resolve(true);
     },
@@ -383,11 +488,26 @@ const ObjectMark = v.pipe(
   v.check((n) => n !== 0),
 );
 
+const Minutes = v.pipe(Counter, v.maxValue(1440));
+const Point = v.tuple([
+  v.pipe(Counter, v.minValue(1)),
+  v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{43}$/)),
+]);
 const UserFields = {
   ud: v.tuple([Counter, Counter]),
+  uh: Point,
+  cd: v.pipe(
+    v.record(Id, v.tuple([v.picklist([0, 1] as const), Counter])),
+    v.check((r) => Object.keys(r).length <= MARKS_MAX_DECISIONS),
+  ),
   uf: Counter,
   fd: v.pipe(Counter, v.minValue(1), v.maxValue(90)),
   fs: v.boolean(),
+  ls: v.tuple([
+    v.pipe(Minutes, v.minValue(1)),
+    v.nullable(Minutes),
+    v.nullable(v.pipe(Counter, v.minValue(5), v.maxValue(600))),
+  ]),
 } as const;
 
 const VaultSchema = v.object({
@@ -395,6 +515,7 @@ const VaultSchema = v.object({
   kv: v.optional(Counter),
   ow: v.optional(v.array(Id)),
   mf: v.optional(Counter),
+  mh: v.optional(Point),
   rl: v.optional(
     v.tuple([
       v.pipe(Counter, v.minValue(1)),
@@ -432,7 +553,7 @@ function validUserMarks(stored: {
   [key: string]: unknown;
 }): UserMarks {
   const marks: UserMarks = { vaults: {} };
-  for (const key of ["ud", "uf", "fd", "fs"] as const) {
+  for (const key of ["ud", "uh", "cd", "uf", "fd", "fs", "ls"] as const) {
     if (stored[key] === undefined) continue;
     const field = v.safeParse(UserFields[key], stored[key]);
     if (field.success) Object.assign(marks, { [key]: field.output });
@@ -524,12 +645,13 @@ export function storedSyncMarks(store: MarksStore, lock: MarksLock): SyncMarks {
         return next;
       });
     },
-    async replaceUserData(userId, ud) {
-      await memory.replaceUserData(userId, ud);
-      return update(userId, (current) => ({
-        ...copy(current ?? emptyMarks()),
-        ud,
-      }));
+    async replaceUserData(userId, ud, uh) {
+      await memory.replaceUserData(userId, ud, uh);
+      return update(userId, (current) => {
+        const next: UserMarks = { ...copy(current ?? emptyMarks()), ud, uh };
+        Reflect.deleteProperty(next, "cd");
+        return next;
+      });
     },
     async rememberOwners(userId, vaultId, owners) {
       await memory.rememberOwners(userId, vaultId, owners);

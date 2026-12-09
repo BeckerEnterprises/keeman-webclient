@@ -96,6 +96,7 @@ import {
   decodeFreshness,
   readFreshness,
   signFreshness,
+  userDataHash,
   type FreshnessStatement,
 } from "../../src/crypto/freshness";
 import {
@@ -922,7 +923,14 @@ describe("test vectors", () => {
   it("freshness.json", () => {
     const wire = (s: FreshnessStatement) =>
       s.type === "user_data_freshness"
-        ? { v: 1, type: s.type, user_id: s.userId, time: s.time, seq: s.seq }
+        ? {
+            v: 2,
+            type: s.type,
+            user_id: s.userId,
+            time: s.time,
+            seq: s.seq,
+            hash: s.hash,
+          }
         : {
             v: 1,
             type: s.type,
@@ -936,6 +944,9 @@ describe("test vectors", () => {
     for (const c of load("freshness").cases) {
       const e = c.expected;
       switch (c.kind) {
+        case "user_data_hash":
+          expect(userDataHash(c.user_id, c.data), c.id).toBe(e.hash);
+          break;
         case "statement": {
           const statement = decodeFreshness(
             fromBase64Url(e.statement as string),

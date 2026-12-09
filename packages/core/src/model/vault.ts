@@ -52,6 +52,12 @@ export type CorruptReason =
    * does not hold: honest objects always carry the current one.
    */
   | "old_key"
+  /**
+   * Labelled with a key version above the vault's current one, whose key
+   * this device does not hold: a rotation not listed yet, or a relabelled
+   * object.
+   */
+  | "new_key"
   | "no_data"
   | "dropped"
   | "format"

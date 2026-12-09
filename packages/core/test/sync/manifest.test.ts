@@ -127,6 +127,49 @@ describe("vault manifest: detection", () => {
       kind: "corrupt",
       entry: { reason: "no_key" },
     });
+    // Above it: a rotation not listed yet, or a relabelled object.
+    expect(decode(keys, vaultId, object, 0)).toMatchObject({
+      kind: "corrupt",
+      entry: { reason: "new_key" },
+    });
+  });
+
+  it("a root relabelled above the key version differs once the list stays", async () => {
+    const a = await firstDevice();
+    const hidden = await group(a.engine, a.vaultId, "Zurückgehalten");
+    const root = manifestIds(a.vaultId).root;
+    // The server withholds an object and hides the manifest that lists it
+    // behind a key version nobody holds.
+    a.server.tamperChanges = (page) => {
+      page.objects = page.objects.filter((o) => o.id !== hidden);
+      for (const o of page.objects) if (o.id === root) o.key_version = 2;
+    };
+    const b = await secondDevice(a.server);
+    expect(vault(b.engine, a.vaultId)).toMatchObject({
+      manifest: "mismatch",
+      manifestIssues: [{ id: root, type: "manifest", reason: "differs" }],
+      writable: false,
+    });
+  });
+
+  it("a root above the listed key version is unknown while a rotation explains it", async () => {
+    const a = await firstDevice();
+    const root = manifestIds(a.vaultId).root;
+    a.server.tamperChanges = (page) => {
+      for (const o of page.objects) if (o.id === root) o.key_version = 2;
+    };
+    const record = a.server.vaults.get(a.vaultId);
+    if (!record) throw new Error("no vault");
+    // The list loaded again names the higher key version, as after a
+    // rotation committed since the first one.
+    let listed = 0;
+    a.server.onRequest = (method, path) => {
+      if (method === "GET" && path === "/v1/vaults" && ++listed === 2)
+        record.key_version = 2;
+    };
+    const b = await secondDevice(a.server);
+    expect(listed).toBeGreaterThanOrEqual(2);
+    expect(vault(b.engine, a.vaultId).manifest).toBe("unknown");
   });
 
   it("a deleted object played back is not in the manifest", async () => {

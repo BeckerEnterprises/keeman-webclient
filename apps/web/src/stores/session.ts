@@ -7,6 +7,7 @@ import {
   ApiError,
   NetworkError,
   SETTING_DEFAULTS,
+  type LockSettings,
   type Candidate,
   type ContactView,
   type Language,
@@ -115,6 +116,11 @@ interface SessionState {
   kdfWarning: { old: string; new: string } | undefined;
   kdf: { ops: number; mem: number } | undefined;
   settings: Settings;
+  /**
+   * Auto-lock and clipboard clearing as they apply on this device: never
+   * weaker than at the last confirmation of the account data here.
+   */
+  lockPolicy: LockSettings;
   notice: Notice;
   /** Path to return to after unlocking. */
   returnTo: string | undefined;
@@ -148,6 +154,11 @@ export const useSessionStore = defineStore("session", {
     kdfWarning: undefined,
     kdf: undefined,
     settings: { ...SETTING_DEFAULTS },
+    lockPolicy: {
+      autoLockMinutes: SETTING_DEFAULTS.autoLockMinutes,
+      lockOnHiddenMinutes: SETTING_DEFAULTS.lockOnHiddenMinutes,
+      clipboardClearSeconds: SETTING_DEFAULTS.clipboardClearSeconds,
+    },
     notice: undefined,
     returnTo: undefined,
     confirmingRecoveryKey: false,
@@ -350,7 +361,7 @@ export const useSessionStore = defineStore("session", {
       autoLock ??= new AutoLock(() => {
         this.lock(false);
       });
-      autoLock.start(this.settings);
+      autoLock.start(this.lockPolicy);
       this.startSync();
     },
 
@@ -397,6 +408,7 @@ export const useSessionStore = defineStore("session", {
       const kdf = account.kdf;
       this.kdf = kdf ? { ops: kdf.ops, mem: kdf.mem } : undefined;
       this.settings = { ...account.settings };
+      this.lockPolicy = account.lockSettings;
       this.banners.recoveryKeyUnconfirmed = !account.recoveryKeyConfirmed;
       const state = account.userDataState;
       this.banners.userDataCorrupt = state?.status === "corrupt";
@@ -411,7 +423,7 @@ export const useSessionStore = defineStore("session", {
       this.contactsWritable = account.contactsWritable;
       if (this.settings.language && this.settings.language !== currentLocale())
         setLocale(this.settings.language);
-      autoLock?.update(this.settings);
+      autoLock?.update(this.lockPolicy);
     },
 
     /**

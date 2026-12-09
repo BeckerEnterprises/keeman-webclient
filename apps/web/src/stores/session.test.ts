@@ -23,6 +23,11 @@ const account = {
   userId: "0192f000-0000-7000-8000-000000000001",
   kdf: undefined,
   settings: { ...SETTING_DEFAULTS },
+  lockSettings: {
+    autoLockMinutes: SETTING_DEFAULTS.autoLockMinutes,
+    lockOnHiddenMinutes: SETTING_DEFAULTS.lockOnHiddenMinutes,
+    clipboardClearSeconds: SETTING_DEFAULTS.clipboardClearSeconds,
+  },
   recoveryKeyConfirmed: true,
   userDataState: undefined,
   userDataRollback: false,
@@ -89,6 +94,31 @@ describe("session store", () => {
     expect(session.phase).toBe("unlocked");
     session.lock(false);
     expect(session.phase).toBe("locked");
+  });
+
+  it("locks and clears the clipboard by the device's floors, not the delivered settings", () => {
+    account.isUnlocked = true;
+    account.settings = {
+      ...SETTING_DEFAULTS,
+      autoLockMinutes: 1440,
+      clipboardClearSeconds: null,
+    };
+    account.lockSettings = {
+      autoLockMinutes: 1,
+      lockOnHiddenMinutes: 0,
+      clipboardClearSeconds: 5,
+    };
+    const session = useSessionStore();
+    session.refreshFromAccount();
+    expect(session.settings.autoLockMinutes).toBe(1440);
+    expect(session.lockPolicy).toEqual(account.lockSettings);
+    account.settings = { ...SETTING_DEFAULTS };
+    account.lockSettings = {
+      autoLockMinutes: SETTING_DEFAULTS.autoLockMinutes,
+      lockOnHiddenMinutes: SETTING_DEFAULTS.lockOnHiddenMinutes,
+      clipboardClearSeconds: SETTING_DEFAULTS.clipboardClearSeconds,
+    };
+    account.isUnlocked = false;
   });
 
   it("stays locked when a lock overtakes an unlock", async () => {

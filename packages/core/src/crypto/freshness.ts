@@ -18,6 +18,7 @@ import {
   SIGNATURE_CONTEXT,
   verifySignature,
 } from "./signing";
+import { sodium } from "./sodium";
 import { isTimestamp } from "./time";
 import { isUuid } from "./uuid";
 
@@ -45,6 +46,23 @@ export interface UserDataFreshness {
   userId: string;
   time: string;
   seq: number;
+  /** `userDataHash` of the ciphertext with this `seq`. */
+  hash: string;
+}
+
+/**
+ * Hash of a user_data as delivered or sent: a label with the account, a
+ * zero byte and the Base64url text of the ciphertext. Two copies with the
+ * same `seq` (concurrent writers, or a server letting a device write on an
+ * old state) differ in it, so the counter alone never stands for content.
+ */
+export function userDataHash(userId: string, data: string): string {
+  const head = utf8Encode(`keeman:v1:user-data:${userId}`);
+  const body = utf8Encode(data);
+  const input = new Uint8Array(head.length + 1 + body.length);
+  input.set(head);
+  input.set(body, head.length + 1);
+  return toBase64Url(sodium().crypto_generichash(32, input, null));
 }
 
 export type FreshnessStatement = VaultFreshness | UserDataFreshness;
@@ -82,6 +100,7 @@ function validate(statement: FreshnessStatement): void {
   if (!isTimestamp(statement.time)) fail("time");
   if (statement.type === "user_data_freshness") {
     if (!isCount(statement.seq)) fail("seq");
+    if (!isHash(statement.hash)) fail("hash");
     return;
   }
   if (!isUuid(statement.vaultId)) fail("vault_id");
@@ -103,11 +122,12 @@ export function encodeFreshness(statement: FreshnessStatement): Uint8Array {
   if (statement.type === "user_data_freshness")
     return utf8Encode(
       JSON.stringify({
-        v: 1,
+        v: 2,
         type: statement.type,
         user_id: statement.userId,
         time: statement.time,
         seq: statement.seq,
+        hash: statement.hash,
       }),
     );
   return utf8Encode(
@@ -145,16 +165,21 @@ export function decodeFreshness(bytes: Uint8Array): FreshnessStatement {
   } catch {
     fail("JSON");
   }
-  if (!isJsonObject(value) || value.v !== 1) fail("v");
+  if (!isJsonObject(value)) fail("v");
   let statement: FreshnessStatement;
+  // user_data statements are of version 2 (with the content hash), vault
+  // statements of version 1.
   if (value.type === "user_data_freshness") {
+    if (value.v !== 2) fail("v");
     statement = {
       type: "user_data_freshness",
       userId: value.user_id,
       time: value.time,
       seq: value.seq,
+      hash: value.hash,
     } as UserDataFreshness;
   } else if (value.type === "vault_freshness") {
+    if (value.v !== 1) fail("v");
     const manifest = pair(value.manifest, "manifest");
     const roles = pair(value.roles, "roles");
     statement = {

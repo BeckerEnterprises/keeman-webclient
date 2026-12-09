@@ -55,6 +55,42 @@ export const SETTING_DEFAULTS: Settings = {
   requireConfirmation: false,
 };
 
+/** The settings that bound what a later local actor can reach. */
+export interface LockSettings {
+  autoLockMinutes: number;
+  /** `null`: off. */
+  lockOnHiddenMinutes: number | null;
+  /** `null`: off. */
+  clipboardClearSeconds: number | null;
+}
+
+export function lockSettingsOf(settings: LockSettings): LockSettings {
+  return {
+    autoLockMinutes: settings.autoLockMinutes,
+    lockOnHiddenMinutes: settings.lockOnHiddenMinutes,
+    clipboardClearSeconds: settings.clipboardClearSeconds,
+  };
+}
+
+/** The shorter time of two; `null` (off) is the longest. */
+function shorter(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.min(a, b);
+}
+
+/** Per setting the stricter of both. */
+export function stricterLock(a: LockSettings, b: LockSettings): LockSettings {
+  return {
+    autoLockMinutes: Math.min(a.autoLockMinutes, b.autoLockMinutes),
+    lockOnHiddenMinutes: shorter(a.lockOnHiddenMinutes, b.lockOnHiddenMinutes),
+    clipboardClearSeconds: shorter(
+      a.clipboardClearSeconds,
+      b.clipboardClearSeconds,
+    ),
+  };
+}
+
 /** `undefined` removes the setting, i.e. returns to the default. */
 export type SettingsChange = { [K in SettingKey]?: Settings[K] | undefined };
 
@@ -72,7 +108,23 @@ export type ContactChange =
       fingerprint2: string | undefined;
       verifiedAt: string;
     }
-  | { kind: "remove"; userId: string };
+  | {
+      kind: "remove";
+      userId: string;
+      /** Kept as a removal mark, so other devices tell it from a fork. */
+      removedAt: string;
+    };
+
+/** A removed contact, as user_data remembers it. */
+export interface ContactRemoval {
+  userId: string;
+  at: string;
+}
+
+/** At most this many removal marks of contacts. */
+export const CONTACT_REMOVALS_MAX = 256;
+/** At most this many dismissed comparison points per vault. */
+export const COMPARISON_DISMISSED_MAX = 64;
 
 /** The newest roles statement this account checked for a vault. */
 export interface RoleAnchor {
@@ -102,6 +154,11 @@ export interface ComparisonMatch {
 export interface Comparisons {
   points: readonly ComparisonPoint[];
   match: ComparisonMatch | undefined;
+  /**
+   * Points removed on some device ("understood", or satisfied): a point
+   * missing without such a mark was never written there.
+   */
+  dismissed: readonly { version: number; code: string }[];
 }
 
 export interface ComparisonChange {
@@ -201,14 +258,55 @@ export function contactsOf(raw: JsonObject): readonly Contact[] {
   return Array.isArray(contacts) ? (contacts as Contact[]) : [];
 }
 
-function applyContactChange(contacts: JsonObject[], change: ContactChange) {
+function removalOf(value: unknown): ContactRemoval | undefined {
+  if (!Array.isArray(value) || value.length !== 2) return undefined;
+  const [userId, at] = value as unknown[];
+  return typeof userId === "string" &&
+    UUID_PATTERN.test(userId) &&
+    isTimestamp(at)
+    ? { userId, at }
+    : undefined;
+}
+
+/** The removal marks of contacts; invalid ones count as missing. */
+export function contactRemovalsOf(raw: JsonObject): ContactRemoval[] {
+  const list = own(raw, "removedContacts");
+  return (Array.isArray(list) ? list : [])
+    .map(removalOf)
+    .filter((r): r is ContactRemoval => r !== undefined);
+}
+
+/** One mark per account, the later one, at most the limit (newest kept). */
+function cappedRemovals(removals: readonly ContactRemoval[]): unknown[] {
+  const latest = new Map<string, ContactRemoval>();
+  for (const r of removals) {
+    const known = latest.get(r.userId);
+    if (!known || Date.parse(r.at) > Date.parse(known.at))
+      latest.set(r.userId, r);
+  }
+  return [...latest.values()]
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    .slice(-CONTACT_REMOVALS_MAX)
+    .map((r) => [r.userId, r.at]);
+}
+
+function applyContactChange(
+  contacts: JsonObject[],
+  removals: ContactRemoval[],
+  change: ContactChange,
+) {
   if (!UUID_PATTERN.test(change.userId))
     throw new Error("Invalid contact user ID");
   const index = contacts.findIndex((c) => own(c, "userId") === change.userId);
   if (change.kind === "remove") {
+    if (!isTimestamp(change.removedAt))
+      throw new Error("Invalid contact removal time");
     if (index >= 0) contacts.splice(index, 1);
+    removals.push({ userId: change.userId, at: change.removedAt });
     return;
   }
+  const marked = removals.findIndex((r) => r.userId === change.userId);
+  if (marked >= 0) removals.splice(marked, 1);
   if (
     !FINGERPRINT_PATTERN.test(change.fingerprint) ||
     (change.fingerprint2 !== undefined &&
@@ -367,14 +465,29 @@ function comparedOfRaw(raw: JsonObject): JsonObject {
 }
 
 /** The comparison results of a vault; invalid elements count as missing. */
+function dismissedOf(
+  value: unknown,
+): { version: number; code: string } | undefined {
+  if (!Array.isArray(value) || value.length !== 2) return undefined;
+  const [version, code] = value as unknown[];
+  return isVersion(version) && typeof code === "string" && STATE_CODE.test(code)
+    ? { version, code }
+    : undefined;
+}
+
 export function comparisonsOf(raw: JsonObject, vaultId: string): Comparisons {
   const entry = own(comparedOfRaw(raw), vaultId);
-  if (!isJsonObject(entry)) return { points: [], match: undefined };
+  if (!isJsonObject(entry))
+    return { points: [], match: undefined, dismissed: [] };
   const list = own(entry, "points");
   const points = (Array.isArray(list) ? list : [])
     .map(pointOf)
     .filter((p): p is ComparisonPoint => p !== undefined);
-  return { points, match: matchOf(own(entry, "match")) };
+  const gone = own(entry, "dismissed");
+  const dismissed = (Array.isArray(gone) ? gone : [])
+    .map(dismissedOf)
+    .filter((p): p is { version: number; code: string } => p !== undefined);
+  return { points, match: matchOf(own(entry, "match")), dismissed };
 }
 
 /**
@@ -408,6 +521,25 @@ function applyComparison(
   if (limit && points.filter((p) => pointOf(p)).length > COMPARISON_POINTS_MAX)
     throw new Error("Too many comparison points");
   setOwn(entry, "points", points);
+  // Removed points are marked as such, added ones not; newest marks last.
+  const added = new Set((change.add ?? []).map(pointKey));
+  const gone = own(entry, "dismissed");
+  const dismissed = (Array.isArray(gone) ? gone : [])
+    .map(dismissedOf)
+    .filter(
+      (p): p is { version: number; code: string } =>
+        p !== undefined && !added.has(pointKey(p)) && !removed.has(pointKey(p)),
+    );
+  for (const p of change.remove ?? [])
+    dismissed.push({ version: p.version, code: p.code });
+  if (dismissed.length > 0 || gone !== undefined)
+    setOwn(
+      entry,
+      "dismissed",
+      dismissed
+        .slice(-COMPARISON_DISMISSED_MAX)
+        .map((p) => [p.version, p.code]),
+    );
   if (change.match) {
     const item = [change.match.version, change.match.at, change.match.partner];
     if (!matchOf(item)) throw new Error("Invalid comparison match");
@@ -453,9 +585,11 @@ export function applyUserDataChange(
   }
   if (change.contacts !== undefined) {
     const contacts = contactsOf(next).map((c) => clone(c));
+    const removals = contactRemovalsOf(next);
     for (const contactChange of change.contacts)
-      applyContactChange(contacts, contactChange);
+      applyContactChange(contacts, removals, contactChange);
     setOwn(next, "contacts", contacts);
+    setOwn(next, "removedContacts", cappedRemovals(removals));
   }
   if (change.roles !== undefined) {
     const roles = clone(rolesOfRaw(next));
@@ -631,6 +765,17 @@ export function mergeUserData(
   }
 
   setOwn(merged, "contacts", mergeContacts(base, local, server));
+  const removals = [
+    ...contactRemovalsOf(server),
+    ...contactRemovalsOf(local).filter(
+      (r) =>
+        !contactRemovalsOf(base).some(
+          (b) => b.userId === r.userId && b.at === r.at,
+        ),
+    ),
+  ];
+  if (removals.length > 0 || own(server, "removedContacts") !== undefined)
+    setOwn(merged, "removedContacts", cappedRemovals(removals));
   if (own(local, "roles") !== undefined || own(server, "roles") !== undefined)
     setOwn(merged, "roles", mergeRoles(base, local, server));
   if (

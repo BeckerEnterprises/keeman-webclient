@@ -150,7 +150,13 @@ describe("freshness rules", () => {
       ownUserDataAttestation(signed, userId, own.publicKey, at),
     ).toBeUndefined();
     const userData = signFreshness(
-      { type: "user_data_freshness", userId, time: attestation.time, seq: 4 },
+      {
+        type: "user_data_freshness",
+        userId,
+        time: attestation.time,
+        seq: 4,
+        hash: "A".repeat(43),
+      },
       own.secretKey,
     );
     expect(

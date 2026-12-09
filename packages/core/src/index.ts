@@ -186,6 +186,7 @@ export {
   LANGUAGES,
   SETTING_DEFAULTS,
   type Language,
+  type LockSettings,
   type Settings,
   type SettingsChange,
   type UserDataState,

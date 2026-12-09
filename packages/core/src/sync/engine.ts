@@ -139,7 +139,7 @@ import {
 } from "./attachments";
 import { IdMap } from "./id-map";
 import { KdbxImportJob, type KdbxImportPort } from "./kdbx-import";
-import type { SyncMarks, UserMarks } from "./marks";
+import { CONFLICTING_HASH, type SyncMarks, type UserMarks } from "./marks";
 import {
   attestedAt,
   confirmationBasis,
@@ -148,7 +148,7 @@ import {
   RENEW_AFTER_MS,
   type DeliveredState,
 } from "./freshness";
-import { currentRoot } from "./manifest";
+import { currentRoot, verifyManifest } from "./manifest";
 import { ComparisonKeeper } from "./comparisons";
 import { RolesKeeper, type VaultRoles } from "./roles";
 import { Serial } from "./serial";
@@ -414,8 +414,8 @@ export class SyncEngine {
         raise: async (userId, m) => track(await marks.raise(userId, m)),
         replaceVault: async (userId, id, m) =>
           track(await marks.replaceVault(userId, id, m)),
-        replaceUserData: async (userId, ud) =>
-          track(await marks.replaceUserData(userId, ud)),
+        replaceUserData: async (userId, ud, uh) =>
+          track(await marks.replaceUserData(userId, ud, uh)),
         rememberOwners: async (userId, id, owners) =>
           track(await marks.rememberOwners(userId, id, owners)),
         replaceRoles: async (userId, id, rl) =>
@@ -3079,6 +3079,10 @@ export class SyncEngine {
     if (this.#isStopped()) return;
     for (const state of settled) {
       checkRootMark(state, floors.vaults[state.id]);
+      // An attestation may have brought a root point the delivered root
+      // contradicts (the same `seq`, another hash).
+      if (state.manifest.status !== "unverified")
+        state.manifest = verifyManifest(state, floors.vaults[state.id]);
       this.#evaluate(state);
     }
     this.#emit();
@@ -3550,10 +3554,18 @@ export class SyncEngine {
           rev: m.rev,
           kv: m.kv ?? null,
           mf: m.mf ?? null,
+          // A counter at which the own devices saw two roots goes as none:
+          // this device then passes on no confirmation time either.
+          mh:
+            m.mh && m.mh[1] !== CONFLICTING_HASH
+              ? { seq: m.mh[0], hash: m.mh[1] }
+              : null,
           rl: m.rl ? { version: m.rl[0], hash: m.rl[1] } : null,
           cp: this.#comparisons.points(state.id, marks),
           at:
-            this.#signable(state) && m.ft ? new Date(m.ft).toISOString() : null,
+            this.#signable(state) && m.ft && m.mh?.[1] !== CONFLICTING_HASH
+              ? new Date(m.ft).toISOString()
+              : null,
         },
       ];
     });
@@ -3633,7 +3645,12 @@ export class SyncEngine {
           ? { [manifestIds(id).root]: attestation.manifest.seq }
           : {},
         kv: attestation.keyVersion,
-        ...(attestation.manifest ? { mf: attestation.manifest.seq } : {}),
+        ...(attestation.manifest
+          ? {
+              mf: attestation.manifest.seq,
+              mh: [attestation.manifest.seq, attestation.manifest.hash],
+            }
+          : {}),
         // Not a confirmation: only the field, so no transition is assumed.
         ft: 0,
       };

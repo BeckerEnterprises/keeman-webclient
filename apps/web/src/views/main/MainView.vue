@@ -334,7 +334,7 @@ const actions: MainActions = {
       toast.show(`url.problem.${detail.resolved.url.error}`);
       return;
     } else value = detail.resolved.url.url;
-    void copySecret(value, session.settings.clipboardClearSeconds);
+    void copySecret(value, session.lockPolicy.clipboardClearSeconds);
   },
   openUrl(v, id) {
     const url = vaults.engine().entry(v, id)?.resolved.url;
@@ -349,7 +349,7 @@ const actions: MainActions = {
         if (result?.ok === true)
           void copySecret(
             result.value.code,
-            session.settings.clipboardClearSeconds,
+            session.lockPolicy.clipboardClearSeconds,
           );
       });
   },
@@ -712,7 +712,7 @@ function onCopy(event: ClipboardEvent): void {
     copyInEvent(
       event,
       detail.resolved.password.value,
-      session.settings.clipboardClearSeconds,
+      session.lockPolicy.clipboardClearSeconds,
     );
 }
 

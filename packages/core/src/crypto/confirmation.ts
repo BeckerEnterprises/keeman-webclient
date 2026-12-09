@@ -14,6 +14,7 @@ import {
 } from "./bytes";
 import { CryptoError } from "./errors";
 import { KEY_BYTES } from "./kdf";
+import type { RootPoint } from "./freshness";
 import type { RolePoint } from "./roles";
 import {
   sign,
@@ -33,7 +34,7 @@ const STATEMENT_MAX_CHARS = Math.ceil(
   (CONFIRMATION_STATEMENT_MAX_BYTES * 4) / 3,
 );
 /** Most vaults one answer carries; without points they always fit. */
-export const CONFIRMATION_MAX_VAULTS = 3000;
+export const CONFIRMATION_MAX_VAULTS = 2500;
 /** Most comparison points per vault, as in the user data. */
 const POINTS_MAX = 16;
 const STATE_CODE = /^[A-Z2-7]{25}[AEIMQUY4]$/;
@@ -45,6 +46,11 @@ export interface ConfirmationVault {
   rev: number;
   kv: number | null;
   mf: number | null;
+  /**
+   * `seq` and hash of the manifest root it verified, so that a root with
+   * the same `seq` and other content does not pass on the other device.
+   */
+  mh: RootPoint | null;
   rl: RolePoint | null;
   /** Comparison points of the state code that restrict this vault. */
   cp: readonly StateCode[];
@@ -53,7 +59,13 @@ export interface ConfirmationVault {
 }
 
 export interface ConfirmationContent {
-  userData: { rev: number; seq: number; at: string | null } | null;
+  /** `hash`: the content hash of user_data at this `seq`. */
+  userData: {
+    rev: number;
+    seq: number;
+    hash: string;
+    at: string | null;
+  } | null;
   vaults: readonly ConfirmationVault[];
 }
 
@@ -110,6 +122,14 @@ function isBase64Url(value: unknown, length?: number): value is string {
   }
 }
 
+function rootPoint(value: unknown): RootPoint | null {
+  if (value === null) return null;
+  if (!Array.isArray(value) || value.length !== 2) content("mh");
+  const [seq, hash] = value as unknown[];
+  if (!isCount(seq) || !isBase64Url(hash, KEY_BYTES)) content("mh");
+  return { seq, hash };
+}
+
 function rolePoint(value: unknown): RolePoint | null {
   if (value === null) return null;
   if (!Array.isArray(value) || value.length !== 2) content("rl");
@@ -134,7 +154,7 @@ function points(value: unknown): StateCode[] {
 export function validateConfirmationContent(
   value: JsonObject,
 ): ConfirmationContent {
-  if (value.schema !== 1) content("schema");
+  if (value.schema !== 2) content("schema");
   if (!has(value, "user_data")) content("user_data");
   let userData: ConfirmationContent["userData"] = null;
   if (value.user_data !== null) {
@@ -143,11 +163,12 @@ export function validateConfirmationContent(
       !isJsonObject(ud) ||
       !isCount(ud.rev) ||
       !isCount(ud.seq) ||
+      !isBase64Url(ud.hash, KEY_BYTES) ||
       !has(ud, "at") ||
       !isOptionalTime(ud.at)
     )
       content("user_data");
-    userData = { rev: ud.rev, seq: ud.seq, at: ud.at };
+    userData = { rev: ud.rev, seq: ud.seq, hash: ud.hash, at: ud.at };
   }
   if (!isJsonObject(value.vaults)) content("vaults");
   const ids = Object.keys(value.vaults);
@@ -161,6 +182,7 @@ export function validateConfirmationContent(
       !isOptionalCount(v.kv) ||
       !has(v, "mf") ||
       !isOptionalCount(v.mf) ||
+      !has(v, "mh") ||
       !has(v, "rl") ||
       !has(v, "at") ||
       !isOptionalTime(v.at)
@@ -171,6 +193,7 @@ export function validateConfirmationContent(
       rev: v.rev,
       kv: v.kv,
       mf: v.mf,
+      mh: rootPoint(v.mh),
       rl: rolePoint(v.rl),
       cp: points(v.cp),
       at: v.at,
@@ -189,6 +212,7 @@ export function encodeConfirmationContent(
       rev: v.rev,
       kv: v.kv,
       mf: v.mf,
+      mh: v.mh && [v.mh.seq, v.mh.hash],
       rl: v.rl && [v.rl.version, v.rl.hash],
     };
     if (v.cp.length > 0) vault.cp = v.cp.map((p) => [p.version, p.code]);
@@ -196,10 +220,11 @@ export function encodeConfirmationContent(
     vaults[v.vaultId] = vault;
   }
   const json: JsonObject = {
-    schema: 1,
+    schema: 2,
     user_data: value.userData && {
       rev: value.userData.rev,
       seq: value.userData.seq,
+      hash: value.userData.hash,
       at: value.userData.at,
     },
     vaults,

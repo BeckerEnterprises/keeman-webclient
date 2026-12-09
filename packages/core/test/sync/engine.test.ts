@@ -418,7 +418,8 @@ describe("corrupt objects and tombstones", () => {
       [one.id]: "auth",
       [two.id]: "no_data",
       [three.id]: "validation",
-      [four.id]: "no_key",
+      // Above the vault's key version, which this device has.
+      [four.id]: "new_key",
       [five.id]: "dropped",
     });
     await expect(

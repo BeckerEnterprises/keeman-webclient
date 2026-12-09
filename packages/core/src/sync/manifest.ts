@@ -137,5 +137,7 @@ export function verifyManifest(
     read: (id) => read(state, id),
     flagged: !state.corrupt.has(state.id) && state.meta?.raw.manifest === true,
     floor: rootFloor(state, marks),
+    point: marks?.mh,
+    newKeyDiffers: state.newKeyListed === state.summary.vault_key_version,
   });
 }
