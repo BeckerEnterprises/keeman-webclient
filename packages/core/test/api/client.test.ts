@@ -132,7 +132,7 @@ describe("ApiClient requests", () => {
       () => new Response("oops", { status: 502 }),
     );
     const { api } = client(fetch);
-    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000 });
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000, userId: USER });
     const rateLimited = await api
       .prelogin("a@example.com")
       .catch((e: unknown) => e);
@@ -193,7 +193,7 @@ describe("ApiClient requests", () => {
       () => problem(500, "internal_error"),
     );
     const { api, sleeps } = client(fetch);
-    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000 });
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000, userId: USER });
     expect(await api.sessions()).toHaveLength(1);
     expect(sleeps).toEqual([300, 1000]);
     await expect(api.revokeOtherSessions()).rejects.toBeInstanceOf(
@@ -268,7 +268,7 @@ describe("ApiClient tokens", () => {
       () => problem(401, "invalid_credentials"),
     );
     const { api } = client(fetch);
-    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000 });
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000, userId: USER });
     await api.sessions();
     expect(requests[2]?.headers.authorization).toBe(`Bearer ${TOKEN_B}`);
     // Wrong auth_key on reauth is not a dead session.
@@ -284,10 +284,68 @@ describe("ApiClient tokens", () => {
       () => problem(401, "session_invalid"),
     );
     const { api } = client(fetch);
-    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000 });
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000, userId: USER });
     await expect(api.sessions()).rejects.toMatchObject({
       code: "session_invalid",
     });
+    expect(api.hasAccessToken).toBe(false);
+  });
+
+  it("never takes a token of another account", async () => {
+    const OTHER = "0192b3a4-5c6d-7e8f-9a0b-1c2d3e4f5a99";
+    const { fetch, requests } = scriptedFetch(
+      // The shared cookie now belongs to another account.
+      () => problem(401, "session_invalid"),
+      () => tokenResponse(TOKEN_B, 900, OTHER),
+      () => tokenResponse(TOKEN_C, 900, OTHER),
+    );
+    const { api } = client(fetch);
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000, userId: USER });
+    // Another tab's token of the other account is ignored.
+    api.setAccessToken({ token: TOKEN_C, expiresAt: 2_000_000, userId: OTHER });
+    await expect(api.putUserData(1, "x".repeat(60))).rejects.toMatchObject({
+      status: 401,
+      code: "session_invalid",
+    });
+    // Sent once with the own token, never again with the other one.
+    expect(requests.map((r) => r.url.replace(/^.*\/v1/, ""))).toEqual([
+      "/me/user-data",
+      "/auth/refresh",
+    ]);
+    expect(requests[0]?.headers.authorization).toBe(`Bearer ${TOKEN_A}`);
+    expect(api.hasAccessToken).toBe(false);
+    // It stays so until the session is ended and started anew.
+    await expect(api.sessions()).rejects.toMatchObject({
+      code: "session_invalid",
+    });
+    expect(requests).toHaveLength(3);
+    api.setAccessToken(undefined);
+    api.setAccessToken({ token: TOKEN_C, expiresAt: 2_000_000, userId: OTHER });
+    expect(api.hasAccessToken).toBe(true);
+  });
+
+  it("refuses another account's token a coordinator hands over", async () => {
+    const OTHER = "0192b3a4-5c6d-7e8f-9a0b-1c2d3e4f5a99";
+    const { fetch, requests } = scriptedFetch(() => sessionResponse(TOKEN_A));
+    const { api } = client(fetch, {
+      coordinator: {
+        refresh: () =>
+          Promise.resolve({
+            token: TOKEN_B,
+            expiresAt: 2_000_000,
+            userId: OTHER,
+          }),
+      },
+    });
+    await api.login({
+      email: "a@example.org",
+      auth_key: "x".repeat(43),
+      device: { name: "Firefox · Linux", client_type: "web" },
+    });
+    await expect(api.refresh()).rejects.toMatchObject({
+      code: "session_invalid",
+    });
+    expect(requests).toHaveLength(1);
     expect(api.hasAccessToken).toBe(false);
   });
 
@@ -348,7 +406,11 @@ describe("ApiClient tokens", () => {
   it("lets the coordinator hand over a token from another tab", async () => {
     const refresh = vi.fn((stale: string | undefined) => {
       expect(stale).toBe(TOKEN_A);
-      return Promise.resolve({ token: TOKEN_B, expiresAt: 2_000_000 });
+      return Promise.resolve({
+        token: TOKEN_B,
+        expiresAt: 2_000_000,
+        userId: USER,
+      });
     });
     const coordinator: RefreshCoordinator = { refresh };
     const { fetch, requests } = scriptedFetch(
@@ -356,7 +418,7 @@ describe("ApiClient tokens", () => {
       () => json(200, MY_SESSIONS),
     );
     const { api } = client(fetch, { coordinator });
-    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000 });
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000, userId: USER });
     await api.sessions();
     expect(requests[1]?.headers.authorization).toBe(`Bearer ${TOKEN_B}`);
     expect(refresh).toHaveBeenCalledOnce();
@@ -370,7 +432,7 @@ describe("ApiClient tokens", () => {
       () => problem(401, "session_invalid"),
     );
     const { api } = client(fetch);
-    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000 });
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000, userId: USER });
     await api.logout();
     expect(requests[0]).toMatchObject({ credentials: "include" });
     expect(api.hasAccessToken).toBe(false);
@@ -388,7 +450,7 @@ describe("ApiClient tokens", () => {
       () => json(204, null),
     );
     const { api } = client(fetch);
-    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000 });
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000, userId: USER });
     const login = api.login({
       email: "a@example.org",
       auth_key: "x".repeat(43),
@@ -463,7 +525,7 @@ describe("ApiClient tokens", () => {
       challenge: { token: TOKEN_B, methods: ["totp"], expiresIn: 300 },
     });
     expect(api.hasAccessToken).toBe(false);
-    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000 });
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000, userId: USER });
     expect(await api.reauth(TOKEN_B)).toBe(TOKEN_C);
     await api.putPassword(TOKEN_C, "{}");
     await api.putRecovery(TOKEN_C, "{}");
@@ -1041,7 +1103,7 @@ describe("second factor, recovery and own 2FA", () => {
       () => json(204, null),
     );
     const { api } = client(fetch);
-    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000 });
+    api.setAccessToken({ token: TOKEN_A, expiresAt: 2_000_000, userId: USER });
     expect(await api.totpSetup(TOKEN_C)).toEqual({
       secret,
       otpauthUri: `otpauth://totp/KeeMan:a%40example.com?secret=${secret}&issuer=KeeMan`,

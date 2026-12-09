@@ -131,6 +131,7 @@ export type PasskeyInfo = v.InferOutput<
 >["credentials"][number];
 
 export const TokenRefreshSchema = v.object({
+  user_id: Uuid,
   access_token: Token,
   access_expires_in: PositiveInteger,
 });

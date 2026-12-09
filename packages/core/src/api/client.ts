@@ -55,6 +55,8 @@ export interface AccessToken {
   token: string;
   /** Milliseconds since the epoch, with a safety margin. */
   expiresAt: number;
+  /** The account of the session the token belongs to. */
+  userId: string;
 }
 
 /**
@@ -340,6 +342,13 @@ export class ApiClient {
    * is not adopted: a late login answer must not sign in again.
    */
   #generation = 0;
+  /**
+   * The account of the session in use. All tabs of a browser profile share
+   * one refresh cookie, which the latest sign-in overwrites: a token of
+   * another account is never taken, so nothing prepared for this account
+   * is sent with it.
+   */
+  #userId: string | undefined;
 
   constructor(options: ApiClientOptions) {
     this.#baseUrl = options.baseUrl.replace(/\/+$/, "");
@@ -358,9 +367,20 @@ export class ApiClient {
     this.#timeoutMs = options.timeoutMs ?? 30_000;
   }
 
-  /** Adopts a token from another tab, or forgets the token (`undefined`). */
+  /**
+   * Adopts a token from another tab, or forgets the token and its account
+   * (`undefined`). A token of another account than the current one is
+   * ignored.
+   */
   setAccessToken(token: AccessToken | undefined): void {
-    if (token === undefined) this.#generation += 1;
+    if (token === undefined) {
+      this.#generation += 1;
+      this.#userId = undefined;
+      this.#access = undefined;
+      return;
+    }
+    if (this.#userId !== undefined && token.userId !== this.#userId) return;
+    this.#userId = token.userId;
     this.#access = token;
   }
 
@@ -559,6 +579,7 @@ export class ApiClient {
         throw error;
     } finally {
       this.#access = undefined;
+      this.#userId = undefined;
     }
   }
 
@@ -844,6 +865,7 @@ export class ApiClient {
       });
     } finally {
       this.#access = undefined;
+      this.#userId = undefined;
     }
   }
 
@@ -1284,9 +1306,11 @@ export class ApiClient {
       ).catch(() => undefined);
       throw new ApiError(401, "session_invalid");
     }
+    this.#userId = session.user_id;
     this.#access = {
       token: session.access_token,
       expiresAt: this.#expiry(session.access_expires_in),
+      userId: session.user_id,
     };
     return { sessionId: session.session_id, userId: session.user_id };
   }
@@ -1323,6 +1347,13 @@ export class ApiClient {
         const fresh = await this.#coordinator.refresh(stale, () =>
           this.#performRefresh(),
         );
+        if (this.#userId !== undefined && fresh.userId !== this.#userId) {
+          // Another account signed in in this browser profile meanwhile:
+          // the session of this one is gone for this client.
+          this.#access = undefined;
+          throw new ApiError(401, "session_invalid");
+        }
+        this.#userId = fresh.userId;
         this.#access = fresh;
         return fresh;
       } catch (error) {
@@ -1354,6 +1385,7 @@ export class ApiClient {
         return {
           token: refreshed.access_token,
           expiresAt: this.#expiry(refreshed.access_expires_in),
+          userId: refreshed.user_id,
         };
       } catch (error) {
         const delay = SUPERSEDED_RETRY_DELAYS[attempt];

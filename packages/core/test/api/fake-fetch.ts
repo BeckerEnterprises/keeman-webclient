@@ -84,6 +84,17 @@ export const TOKEN_A = "A".repeat(43);
 export const TOKEN_B = "B".repeat(43);
 export const TOKEN_C = "C".repeat(43);
 
-export function tokenResponse(token: string, expiresIn = 900): Response {
-  return json(200, { access_token: token, access_expires_in: expiresIn });
+/** The account of the sessions in these tests. */
+export const TOKEN_USER = "0192b3a4-5c6d-7e8f-9a0b-1c2d3e4f5a6b";
+
+export function tokenResponse(
+  token: string,
+  expiresIn = 900,
+  userId = TOKEN_USER,
+): Response {
+  return json(200, {
+    user_id: userId,
+    access_token: token,
+    access_expires_in: expiresIn,
+  });
 }

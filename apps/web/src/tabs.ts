@@ -8,9 +8,10 @@ import type { AccessToken, RefreshCoordinator } from "@keeman/core";
 const CHANNEL = "keeman";
 const LOCK = "keeman-refresh";
 const LOCK_TIMEOUT_MS = 10_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type TabMessage =
-  | { type: "token"; token: string; expiresAt: number }
+  | { type: "token"; token: string; expiresAt: number; userId: string }
   | { type: "lock" }
   | { type: "logout" }
   | { type: "session"; userId: string };
@@ -29,8 +30,15 @@ function parseMessage(data: unknown): TabMessage | undefined {
     case "token":
       return typeof message.token === "string" &&
         /^[A-Za-z0-9_-]{43}$/.test(message.token) &&
-        typeof message.expiresAt === "number"
-        ? { type: "token", token: message.token, expiresAt: message.expiresAt }
+        typeof message.expiresAt === "number" &&
+        typeof message.userId === "string" &&
+        UUID.test(message.userId)
+        ? {
+            type: "token",
+            token: message.token,
+            expiresAt: message.expiresAt,
+            userId: message.userId,
+          }
         : undefined;
     case "lock":
     case "logout":
@@ -103,6 +111,7 @@ export class TabSync implements RefreshCoordinator {
       type: "token",
       token: token.token,
       expiresAt: token.expiresAt,
+      userId: token.userId,
     } satisfies TabMessage);
     return token;
   }
@@ -112,7 +121,11 @@ export class TabSync implements RefreshCoordinator {
     if (!message || !this.#handlers) return;
     switch (message.type) {
       case "token":
-        this.#latest = { token: message.token, expiresAt: message.expiresAt };
+        this.#latest = {
+          token: message.token,
+          expiresAt: message.expiresAt,
+          userId: message.userId,
+        };
         this.#handlers.token(this.#latest);
         break;
       case "lock":

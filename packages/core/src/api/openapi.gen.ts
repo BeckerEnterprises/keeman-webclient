@@ -1278,6 +1278,7 @@ export interface components {
             refresh_token?: components["schemas"]["Token"];
         };
         TokenRefresh: {
+            user_id: components["schemas"]["Uuid"];
             access_token: components["schemas"]["Token"];
             access_expires_in: number;
             refresh_token?: components["schemas"]["Token"];
