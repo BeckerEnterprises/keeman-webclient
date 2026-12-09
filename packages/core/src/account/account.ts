@@ -303,6 +303,12 @@ export class Account {
   #userDataAttested: { at: number; seq: number } | undefined;
   /** The time of an attestation of user_data the user overruled. */
   #userDataOverruled: number | undefined;
+  /**
+   * Reloads of user_data run one after the other: overlapping ones would
+   * check their copies against the same marks, and the older copy could be
+   * installed last.
+   */
+  #userDataReloads: Promise<void> = Promise.resolve();
 
   constructor(options: AccountOptions) {
     this.#api = options.api;
@@ -891,8 +897,16 @@ export class Account {
     await this.#attestUserData();
   }
 
-  /** After `user_data_changed`: loads a newer user_data. */
-  async reloadUserData(revision?: number): Promise<void> {
+  /** After `user_data_changed`: loads a newer user_data, one at a time. */
+  reloadUserData(revision?: number): Promise<void> {
+    const run = this.#userDataReloads.then(() =>
+      this.#reloadUserData(revision),
+    );
+    this.#userDataReloads = run.catch(() => undefined);
+    return run;
+  }
+
+  async #reloadUserData(revision?: number): Promise<void> {
     const epoch = this.#epoch;
     const userId = this.#requireUnlocked();
     const slot = this.#userData;
@@ -901,9 +915,11 @@ export class Account {
     this.#current(epoch);
     if (me.user_id !== userId) throw new AccountError("integrity");
     const next = this.#delivered(me, userId);
+    if (this.#installedSince(slot, next)) return;
     const { rollback, stale } = await this.#applyUserDataMarks(epoch, next);
     // A lock meanwhile: nothing decrypted goes back in.
     this.#current(epoch);
+    if (this.#installedSince(slot, next)) return;
     this.#userData = next;
     this.#engine?.userDataStateChanged();
     if (!rollback && !stale) void this.#attestUserData().catch(() => undefined);
@@ -1319,9 +1335,11 @@ export class Account {
         : await this.#applyUserDataMarks(epoch, delivered);
       this.#current(epoch);
       if (rollback || stale) {
-        this.#userData = delivered;
-        this.#engine?.contactsChanged();
-        this.#engine?.userDataStateChanged();
+        if (!this.#installedSince(slot, delivered)) {
+          this.#userData = delivered;
+          this.#engine?.contactsChanged();
+          this.#engine?.userDataStateChanged();
+        }
         throw new AccountError("user_data_read_only");
       }
       if (server.readOnly) throw new AccountError("user_data_read_only");
@@ -1329,6 +1347,22 @@ export class Account {
       base = server.raw;
       revision = me.user_data.revision;
     }
+  }
+
+  /**
+   * Whether an own write installed a copy at least as new as `next` since
+   * `before` was read: an older delivered copy must not replace it.
+   */
+  #installedSince(
+    before: UserDataSlot | undefined,
+    next: UserDataSlot,
+  ): boolean {
+    const installed = this.#userData;
+    return (
+      installed !== undefined &&
+      installed !== before &&
+      installed.revision >= next.revision
+    );
   }
 
   /** A user_data as the server delivered it, not yet evaluated. */
