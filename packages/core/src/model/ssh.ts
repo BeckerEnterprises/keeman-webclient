@@ -131,8 +131,9 @@ export function sameSsh(a: SshValue, b: SshValue): boolean {
 
 /**
  * The stored value for a valid, normalised access: unknown keys of the
- * stored object stay. Host keys belong to their target and are dropped
- * when the host or port of a stored access change.
+ * stored object stay. Host keys belong to their target: when the host or
+ * port of a stored access change, its stored keys are dropped; keys added
+ * in the same edit stay.
  */
 export function storedSsh(
   next: SshAccess | null,
@@ -148,7 +149,12 @@ export function storedSsh(
   setOwn(result, "host", next.host);
   setOwn(result, "port", next.port);
   setOwn(result, "path", next.path);
-  setOwn(result, "hostKeys", otherTarget ? [] : [...next.hostKeys]);
+  const oldKeys = otherTarget ? stored.hostKeys : [];
+  setOwn(
+    result,
+    "hostKeys",
+    next.hostKeys.filter((key) => !oldKeys.includes(key)),
+  );
   return result;
 }
 
@@ -163,18 +169,23 @@ function remoteDirectory(path: string): string {
     : shellQuote(path);
 }
 
+/**
+ * The command that starts the login shell in the directory; empty for the
+ * home directory. Needs a POSIX shell on the host.
+ */
+export function sshRemoteCommand(access: SshAccess): string {
+  return access.path === "" || access.path === "~"
+    ? ""
+    : `cd -- ${remoteDirectory(access.path)}; exec "$SHELL" -l`;
+}
+
 /** The command line to copy, for a POSIX shell. */
 export function sshCommand(access: SshAccess, username: string): string {
   const target = username === "" ? access.host : `${username}@${access.host}`;
   const args = ["ssh", "-p", String(access.port)];
-  if (access.path === "" || access.path === "~") args.push("--", target);
-  else
-    args.push(
-      "-t",
-      "--",
-      target,
-      `cd -- ${remoteDirectory(access.path)}; exec "$SHELL" -l`,
-    );
+  const command = sshRemoteCommand(access);
+  if (command === "") args.push("--", target);
+  else args.push("-t", "--", target, command);
   return args.map(shellQuote).join(" ");
 }
 

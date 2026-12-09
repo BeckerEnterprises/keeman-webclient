@@ -25,6 +25,7 @@ import { clearPendingClipboard } from "../clipboard";
 import { kdfMemory, viewState } from "../storage";
 import { getPasskey } from "../webauthn";
 import { useBrowseStore } from "./browse";
+import { closeAllTerminals } from "../terminals";
 import { useConfirmationStore } from "./confirmation";
 import { useVaultsStore } from "./vaults";
 
@@ -77,8 +78,9 @@ const NO_BANNERS: Banners = {
 let secondFactorStep: SecondFactorLogin | undefined;
 let secondFactorTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Nothing of the unlocked session stays: view state, clipboard. */
+/** Nothing of the unlocked session stays: view state, clipboard, SSH. */
 function endSession(): void {
+  closeAllTerminals();
   useBrowseStore().reset();
   clearPendingClipboard();
   const session = useSessionStore();
@@ -141,6 +143,8 @@ interface SessionState {
   freshness: boolean;
   /** `features.confirmation`: confirmations by another device. */
   confirmation: boolean;
+  /** `features.ssh_relay`: SSH sessions in the browser. */
+  sshRelay: boolean;
   /** Strict mode applies on this device. */
   strictMode: boolean;
 }
@@ -170,6 +174,7 @@ export const useSessionStore = defineStore("session", {
     favicon: false,
     freshness: false,
     confirmation: false,
+    sshRelay: false,
     strictMode: false,
   }),
   actions: {
@@ -188,6 +193,7 @@ export const useSessionStore = defineStore("session", {
         this.favicon = config.features.favicon;
         this.freshness = config.features.freshness === true;
         this.confirmation = config.features.confirmation === true;
+        this.sshRelay = config.features.ssh_relay === true;
         await api.refresh();
         const me = await api.me();
         this.email = me.email;

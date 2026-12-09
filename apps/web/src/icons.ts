@@ -450,6 +450,7 @@ export const UI_ICONS = {
   settings: SettingsIcon,
   open: ExternalLinkIcon,
   download: DownloadIcon,
+  terminal: TerminalIcon,
 } satisfies Record<string, IconNode>;
 
 export type UiIcon = keyof typeof UI_ICONS;

@@ -11,7 +11,11 @@ minimumReleaseAgeExclude:
 trustPolicy: no-downgrade
 
 # Dependency install scripts are blocked unless reviewed and listed here.
-allowBuilds: {}
+# ssh2 (SSH test server of the end-to-end tests) works without its optional
+# native speed-ups; their builds stay off.
+allowBuilds:
+  cpu-features: false
+  ssh2: false
 
 overrides:
   # kdbxweb 2.1.1 asks for ^0.7.4; the 0.7 line has unfixed advisories. The 0.8

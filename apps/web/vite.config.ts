@@ -3,6 +3,7 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
 import { securityHeaders } from "./csp.ts";
 import pkg from "./package.json" with { type: "json" };
+import { xtermCssom } from "./xterm-cssom.ts";
 
 function gitCommit(): string {
   try {
@@ -18,7 +19,9 @@ function gitCommit(): string {
 const previewApiUrl = process.env.KEEMAN_API_URL ?? "http://localhost:8787";
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), xtermCssom()],
+  // Pre-bundling would skip the rewrite of xterm.js in the dev server.
+  optimizeDeps: { exclude: ["@xterm/xterm"] },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __APP_COMMIT__: JSON.stringify(process.env.KEEMAN_COMMIT ?? gitCommit()),

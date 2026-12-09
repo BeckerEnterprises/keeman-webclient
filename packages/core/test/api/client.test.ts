@@ -683,6 +683,8 @@ describe("ApiClient vaults and sync", () => {
       clientId: "web/0.1.0",
     });
     expect(secure.eventsUrl).toBe("wss://api.example.org/v1/events");
+    expect(api.sshUrl).toBe("ws://localhost:18787/v1/ssh");
+    expect(secure.sshUrl).toBe("wss://api.example.org/v1/ssh");
   });
 });
 

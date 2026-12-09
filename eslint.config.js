@@ -35,6 +35,8 @@ export default defineConfig(
       "**/dist/",
       "**/coverage/",
       "packages/core/src/api/openapi.gen.ts",
+      // Built SSH core and the loader of the Go distribution, unchanged.
+      "packages/ssh/wasm/",
     ],
   },
   js.configs.recommended,

@@ -47,6 +47,17 @@ The core tests let `keepassxc-cli` (KeePassXC 2.7, e.g. the Debian package `keep
 
 `kdbxweb` is patched (`patches/kdbxweb@2.1.1.patch`, see `THIRD-PARTY-NOTICES.md`); keep the patch when updating.
 
+### SSH core
+
+The SSH terminal runs an SSH client in the browser: `packages/ssh/go` wraps `golang.org/x/crypto/ssh`, built to WebAssembly. The build is committed (`packages/ssh/wasm/`, with `build.json` holding the Go version and the hashes of sources and results), so building and deploying the web client need no Go. A unit test checks that `build.json` matches the sources and the build. After changing the Go code, rebuild with Go 1.27.5 (`go` on `PATH`, in `~/.local/go` or named by `GO`):
+
+```bash
+pnpm --filter @keeman/ssh build    # writes packages/ssh/wasm/
+pnpm --filter @keeman/ssh verify   # builds again and compares the bytes; go vet, go test, govulncheck
+```
+
+xterm.js 6.0 sets inline styles; `apps/web/xterm-cssom.ts` rewrites them to CSSOM while bundling and stops the build if a new xterm.js version no longer matches. The end-to-end tests run a small SSH server on `127.0.0.1` (package `ssh2`), which the test server relays to because it runs with `dev_mode`.
+
 ## Deployment
 
 `scripts/deploy.sh` runs from a clean working tree: tests, build, a scan of `dist/`, then it copies the files into the web root (directories 0755, files 0644; assets first, `index.html` last), creates `config.json` if it is missing and checks the security headers of the delivered site:

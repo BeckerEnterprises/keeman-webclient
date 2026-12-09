@@ -72,6 +72,31 @@ export {
   type SshProblemKind,
   type SshValue,
 } from "./model/ssh";
+export {
+  hostKeyFingerprint,
+  parseHostKey,
+  parsePastedHostKeys,
+  withHostKeys,
+  type HostKey,
+  type PastedHostKeys,
+} from "./ssh/hostkeys";
+export type {
+  FromSshWorker,
+  SshCoreEnd,
+  SshQuestion,
+  SshStartOptions,
+  ToSshWorker,
+} from "./ssh/protocol";
+export type { RelayEnd, RelaySocket, RelaySocketFactory } from "./ssh/relay";
+export {
+  SshSession,
+  type HostKeyRequest,
+  type SshEnd,
+  type SshEndReason,
+  type SshPhase,
+  type SshSessionOptions,
+  type SshTerminal,
+} from "./ssh/session";
 export { BUILTIN_ICONS, DEFAULT_ICONS } from "./model/icons";
 export {
   faviconIconName,

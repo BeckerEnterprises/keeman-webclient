@@ -219,6 +219,7 @@ const ref_ = () => [{ kind: "entry" as const, id: props.entryId }];
         v-if="detail.values.ssh !== null"
         :ssh="detail.values.ssh"
         :username="detail.resolved.username.value"
+        :entry="{ vaultId, entryId }"
         test="detail-ssh"
       />
       <TotpBlock

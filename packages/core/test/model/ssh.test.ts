@@ -26,6 +26,8 @@ const GROUP = "0192b3a4-5c6d-7e8f-9a0b-000000000002";
 const USER = "0192b3a4-5c6d-7e8f-9a0b-000000000009";
 const KEY_A = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA";
 const KEY_B = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY=";
+const KEY_C =
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICtU12ziNylK2qwWBz/VfPhUFKMMacuyOtGfL720k3ib";
 
 let counter = 0;
 function context(): SaveContext {
@@ -188,7 +190,7 @@ describe("saving an entry", () => {
     expect((next?.history as unknown[]).length).toBe(1);
   });
 
-  it("drops host keys when host or port change", () => {
+  it("drops the old target's host keys when host or port change, not new ones", () => {
     const base = {
       schema: 1,
       seq: 1,
@@ -201,6 +203,10 @@ describe("saving an entry", () => {
       Object.assign(draft.ssh, change);
       const next = applyEntryEdit(base, draft, context());
       expect((next?.ssh as { hostKeys: string[] }).hostKeys).toEqual([]);
+      // A key pasted for the new target in the same edit stays.
+      draft.ssh.hostKeys = [KEY_A, KEY_C];
+      const pasted = applyEntryEdit(base, draft, context());
+      expect((pasted?.ssh as { hostKeys: string[] }).hostKeys).toEqual([KEY_C]);
     }
   });
 

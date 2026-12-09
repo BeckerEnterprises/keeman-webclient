@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from "vue";
+import { defineAsyncComponent, onBeforeUnmount, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import AppFooter from "./components/AppFooter.vue";
 import AppHeader from "./components/AppHeader.vue";
@@ -12,10 +12,16 @@ import { useServices } from "./services";
 import { dispatchShortcut, registerShortcut } from "./shortcuts";
 import { useConfirmationStore } from "./stores/confirmation";
 import { useSessionStore } from "./stores/session";
+import { useTerminalsStore } from "./stores/terminals";
 import StatusView from "./views/StatusView.vue";
 
 const session = useSessionStore();
+const terminals = useTerminalsStore();
 const router = useRouter();
+/** xterm.js and its styles load with the first terminal. */
+const TerminalPanel = defineAsyncComponent(
+  () => import("./components/terminal/TerminalPanel.vue"),
+);
 const route = useRoute();
 
 // Follow phase changes (auto-lock, other tabs, expiry) with the route.
@@ -87,6 +93,13 @@ onBeforeUnmount(() => {
   <div v-else class="layout" :class="{ 'layout-fixed': route.meta.wide }">
     <AppHeader
       v-if="session.phase === 'unlocked' && !session.confirmingRecoveryKey"
+    />
+    <TerminalPanel
+      v-if="
+        session.phase === 'unlocked' &&
+        !session.confirmingRecoveryKey &&
+        terminals.tabs.length > 0
+      "
     />
     <main id="main" class="content" :class="{ wide: route.meta.wide }">
       <BannerList />

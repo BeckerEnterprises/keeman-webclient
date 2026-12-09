@@ -1,13 +1,15 @@
 <script setup lang="ts">
 /**
- * The SSH access of an entry: target and directory, and the `ssh` command
- * to copy. The login name is the entry's username as resolved for display.
+ * The SSH access of an entry: target and directory, the `ssh` command to
+ * copy and, with the relay of the server, "Connect". The login name is the
+ * entry's username as resolved for display.
  */
 import { sshCommand, sshTarget, type SshValue } from "@keeman/core";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { copySecret } from "../../clipboard";
 import { useSessionStore } from "../../stores/session";
+import { openTerminal } from "../../terminals";
 import AppIcon from "../ui/AppIcon";
 
 const props = defineProps<{
@@ -15,6 +17,8 @@ const props = defineProps<{
   username: string;
   /** Without the copy button, e.g. in the history. */
   readOnly?: boolean;
+  /** The entry, for "Connect". */
+  entry?: { vaultId: string; entryId: string };
   test?: string;
 }>();
 const { t } = useI18n();
@@ -23,6 +27,14 @@ const session = useSessionStore();
 const access = computed(() =>
   props.ssh === "invalid" ? undefined : props.ssh,
 );
+
+const canConnect = computed(
+  () => session.sshRelay && !props.readOnly && props.entry !== undefined,
+);
+
+function connect(): void {
+  if (props.entry) void openTerminal(props.entry.vaultId, props.entry.entryId);
+}
 
 async function copy(): Promise<void> {
   if (!access.value) return;
@@ -53,6 +65,15 @@ async function copy(): Promise<void> {
           @click="copy"
         >
           <AppIcon ui="copy" />
+        </button>
+        <button
+          v-if="canConnect"
+          type="button"
+          class="secondary ssh-connect"
+          :data-test="test ? `${test}-connect` : undefined"
+          @click="connect"
+        >
+          <AppIcon ui="terminal" /> {{ t("ssh.connect") }}
         </button>
       </dd>
       <dd

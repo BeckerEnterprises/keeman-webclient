@@ -11,6 +11,7 @@
     "src/**/*.vue",
     "e2e/**/*.ts",
     "csp.ts",
+    "xterm-cssom.ts",
     "vite.config.ts",
     "playwright.config.ts"
   ]

@@ -1,0 +1,15 @@
+{
+  "go": "go1.27.5",
+  "build": "GOOS=js GOARCH=wasm go build -trimpath -buildvcs=false -ldflags=\"-s -w -buildid=\"",
+  "sources": {
+    "conn.go": "09ee55e0e44f224761eb0d3135e71279f71c604bc5e400d62b37026d7720fc4f",
+    "go.mod": "27e2f0d24ea764c153722280f9b7335ec219c3a4256e8e24fd14d50f51442698",
+    "go.sum": "6da6c5a3473234684b03e47f9f99c6d19f0b779c58af02b9cb85067d6975fcea",
+    "main_js.go": "bea3ea32365d602d134a5b6139836b9337f248c4f154d033d80594e606a31c10",
+    "session.go": "e75e64ae13840c356108e9c1fae4c6ef70094bdc668ce47c260365a9fac04e28"
+  },
+  "outputs": {
+    "ssh.wasm": "1140d5403ac445ec712a4bb8f88841d91af02672075cc0ff94f974de6c11ec24",
+    "wasm_exec.js": "0c949f4996f9a89698e4b5c586de32249c3b69b7baadb64d220073cc04acba14"
+  }
+}

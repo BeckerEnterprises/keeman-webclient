@@ -17,6 +17,7 @@ export default defineConfig({
         "src/model/**",
         "src/search/**",
         "src/sharing/**",
+        "src/ssh/**",
         "src/sync/**",
         "src/placeholders/**",
         "src/totp/**",

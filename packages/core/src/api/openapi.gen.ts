@@ -1060,6 +1060,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ssh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["connectSsh"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/favicon": {
         parameters: {
             query?: never;
@@ -1184,6 +1200,7 @@ export interface components {
                 roles?: boolean;
                 freshness?: boolean;
                 confirmation?: boolean;
+                ssh_relay?: boolean;
             };
             limits: {
                 attachment_max_bytes: number;
@@ -1584,6 +1601,16 @@ export interface components {
         };
         WsClientMessage: components["schemas"]["WsAuth"];
         WsServerMessage: components["schemas"]["WsReady"] | components["schemas"]["WsVaultChanged"] | components["schemas"]["WsVaultsChanged"] | components["schemas"]["WsUserDataChanged"] | components["schemas"]["WsSessionRevoked"] | components["schemas"]["WsConfirmationsChanged"];
+        WsSshClientMessage: components["schemas"]["WsAuth"] | components["schemas"]["WsSshConnect"];
+        WsSshServerMessage: components["schemas"]["WsReady"] | components["schemas"]["WsSshConnected"];
+        WsSshConnect: {
+            type: "connect";
+            host: string;
+            port: number;
+        };
+        WsSshConnected: {
+            type: "connected";
+        };
         WsAuth: {
             type: "auth";
             access_token: components["schemas"]["Token"];
@@ -4050,6 +4077,49 @@ export interface operations {
                 };
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    connectSsh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

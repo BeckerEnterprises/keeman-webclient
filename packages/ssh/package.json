@@ -1,0 +1,24 @@
+{
+  "name": "@keeman/ssh",
+  "version": "0.1.1",
+  "private": true,
+  "description": "KeeMan SSH core: an SSH client (golang.org/x/crypto/ssh) built to WebAssembly, kept built in the repository.",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    "./ssh.wasm": "./wasm/ssh.wasm",
+    "./wasm_exec.js": "./wasm/wasm_exec.js",
+    "./build.json": "./wasm/build.json"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "verify": "node scripts/build.mjs --verify",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "typescript": "6.0.3",
+    "vitest": "5.0.5"
+  }
+}

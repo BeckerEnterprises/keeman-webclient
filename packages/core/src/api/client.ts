@@ -1290,6 +1290,11 @@ export class ApiClient {
     return `${this.#baseUrl.replace(/^http/, "ws")}/v1/events`;
   }
 
+  /** `wss://…/v1/ssh`, the SSH relay. */
+  get sshUrl(): string {
+    return `${this.#baseUrl.replace(/^http/, "ws")}/v1/ssh`;
+  }
+
   /**
    * Takes over a new session, unless this client ended its session since
    * the request started (`generation`): then the new one is revoked right

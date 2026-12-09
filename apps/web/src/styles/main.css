@@ -1644,3 +1644,92 @@ img.icon-custom {
 .state-code {
   margin-top: var(--gap);
 }
+
+/* SSH terminals (over the full width, below the header) */
+.terminal-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.terminal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem 0;
+}
+
+.terminal-tab {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+}
+
+.terminal-tab.active {
+  background: var(--bg);
+}
+
+.terminal-tab-select {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: none;
+  border: none;
+  color: inherit;
+  padding: 0.3rem 0.5rem;
+}
+
+.terminal-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  background: var(--bg);
+}
+
+.terminal-screen {
+  height: min(40vh, 28rem);
+  min-height: 12rem;
+  padding: 0.25rem;
+  background: #000;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.terminal-warning .block {
+  display: block;
+}
+
+.terminal-actions {
+  justify-content: flex-start;
+}
+
+.terminal-collapse {
+  margin-left: auto;
+}
+
+.ssh-connect {
+  margin-left: 0.25rem;
+}
+
+.ssh-host-keys {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+
+.ssh-key-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ssh-key-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}

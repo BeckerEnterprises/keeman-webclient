@@ -32,6 +32,8 @@ export const ServerConfigSchema = v.object({
     freshness: v.optional(v.boolean()),
     /** Absent on servers without confirmations by another device. */
     confirmation: v.optional(v.boolean()),
+    /** Absent on servers without the SSH relay. */
+    ssh_relay: v.optional(v.boolean()),
   }),
   limits: v.object({ attachment_max_bytes: Count }),
 });

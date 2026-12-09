@@ -60,6 +60,9 @@ data_dir = "${dataDir}"
 registration = "invite"
 dev_mode = true
 
+[features]
+ssh_relay = true
+
 [webauthn]
 rp_id = "localhost"
 rp_origins = ["${WEB_URL}"]
@@ -71,6 +74,8 @@ credential_per_email_per_min = 100000
 register_per_ip_per_hour = 100000
 refresh_per_ip_per_min = 100000
 events_per_ip_per_min = 100000
+ssh_per_ip_per_min = 100000
+ssh_connect_per_account_per_min = 100000
 session_per_min = 100000
 
 [logging]

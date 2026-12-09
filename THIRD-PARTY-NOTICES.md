@@ -101,3 +101,51 @@ Drawing the QR code of the account TOTP (`apps/web`, package
 2009 Kazuhiko Arase (http://www.d-project.com/), MIT License. Licence text
 as for kdbxweb above. Unchanged. "QR Code" is a registered trademark of
 DENSO WAVE INCORPORATED.
+
+## xterm.js
+
+The SSH terminal (`apps/web`, packages `@xterm/xterm` 6.0.0 and
+`@xterm/addon-fit` 0.11.0), loaded only when a terminal opens. Copyright (c)
+2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js),
+Copyright (c) 2014-2016, SourceLair Private Company, Copyright (c) 2012-2013,
+Christopher Jeffrey; MIT License. Licence text as for kdbxweb above.
+Changed while bundling (`apps/web/xterm-cssom.ts`): `<style>` elements and
+`style` attributes are replaced by CSSOM, so that the Content Security
+Policy can forbid inline styles.
+
+## Go and golang.org/x/crypto
+
+The SSH core (`packages/ssh/wasm/ssh.wasm`) is built with Go 1.27.5 and
+contains the Go runtime and standard library and the modules
+`golang.org/x/crypto` (package `ssh`) and `golang.org/x/sys`;
+`packages/ssh/wasm/wasm_exec.js` is the unchanged loader of the same Go
+distribution. All under this licence:
+
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
