@@ -15,7 +15,7 @@ import type {
   KdbxFile,
   KdbxGroupFile,
 } from "../../src/kdbx/types";
-import { inspectEntry, type Entry } from "../../src/model/entry";
+import { emptyDraft, inspectEntry, type Entry } from "../../src/model/entry";
 import { KEEPASS_ICONS } from "../../src/model/icons";
 import { siblingOrder } from "../../src/model/sort-key";
 import { buildTree } from "../../src/model/tree";
@@ -141,6 +141,41 @@ describe("KDBX export", () => {
     expect(report.items).toEqual([]);
     // Attachments were not imported, so nothing is lost here.
     expect(file.root.groups.map((g) => g.name)).toEqual(["Papierkorb", "Root"]);
+  });
+
+  it("passes the self-check with empty protected values, not with a lost protection", async () => {
+    const { engine, vaultId } = await firstDevice();
+    await engine.createEntry(vaultId, rootOf(engine, vaultId), {
+      ...emptyDraft(),
+      title: "no password",
+      fields: [
+        { name: "empty secret", value: "", protected: true },
+        { name: "pin", value: "4711", protected: true },
+      ],
+    });
+    const { model } = await engine.exportKdbx(vaultId);
+    const file = await roundTrip(model);
+    // kdbxweb reads the empty protected values back as plain text.
+    const entry = allEntries(file.root).find(
+      (e) => strings(e).Title === "no password",
+    );
+    expect(entry?.strings.map((s) => [s.key, s.value, s.protected])).toEqual([
+      ["Title", "no password", false],
+      ["UserName", "", false],
+      ["Password", "", false],
+      ["URL", "", false],
+      ["Notes", "", false],
+      ["empty secret", "", false],
+      ["pin", "4711", true],
+    ]);
+    expect(verifyKdbxExport(model, file)).toBe(true);
+    // A value that lost its protection is still a mismatch.
+    const plain = structuredClone(file);
+    const pin = allEntries(plain.root)
+      .find((e) => strings(e).Title === "no password")
+      ?.strings.find((s) => s.key === "pin");
+    if (pin) pin.protected = false;
+    expect(verifyKdbxExport(model, plain)).toBe(false);
   });
 
   it("exports custom icons and reads them back", async () => {

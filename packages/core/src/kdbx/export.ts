@@ -509,6 +509,17 @@ function sameAttachments(
   );
 }
 
+/**
+ * Strings for the comparison. The file marks an empty value as protected
+ * too, but kdbxweb reads one back as plain text: protection counts only
+ * where there is a value.
+ */
+function comparable(strings: readonly KdbxString[]): string {
+  return JSON.stringify(
+    strings.map((s) => [s.key, s.value, s.protected && s.value !== ""]),
+  );
+}
+
 function sameState(
   model: KdbxExportEntryState,
   file: {
@@ -526,7 +537,7 @@ function sameState(
     model.uuid === file.uuid &&
     model.icon === file.icon &&
     model.customIcon === file.customIcon &&
-    JSON.stringify(model.strings) === JSON.stringify(file.strings) &&
+    comparable(model.strings) === comparable(file.strings) &&
     JSON.stringify(model.tags) === JSON.stringify(file.tags) &&
     sameTimes(model.times, file.times) &&
     sameAttachments(model.attachments, file.attachments, pools)

@@ -77,6 +77,7 @@ Signed roles need a server that reports `features.roles`; with an older server t
 
 ### Fixed
 
+- KDBX export no longer fails its self-check ("The created file does not match the database") when an entry has no password or an empty protected field. The file marks such a value as protected, but reading it back turned it into plain text; the self-check now compares the protection only for values that are not empty.
 - Deleting the account could end with "The session has expired" instead of the confirmation, when the server's end of the session reached the tab before the answer to the deletion.
 - Reloading an owner list after a conflict now keeps the points of own attestations and pairings; a list that cannot be loaded is still checked against new points up to its last head.
 - On a server that stops delivering owner lists, an owner's device kept its last checked list instead of warning, and "Understood" took over that list instead of an empty one; it also works when the list was never checked.
