@@ -6,7 +6,10 @@ import {
   kdbxErrorOf,
   readKdbx,
 } from "../../src/kdbx/file/read";
-import { verifyKdbxExport } from "../../src/kdbx/export";
+import {
+  KDBX_EXPORT_ATTACHMENT_BYTES,
+  verifyKdbxExport,
+} from "../../src/kdbx/export";
 import { uuidOfHex } from "../../src/kdbx/file/uuid";
 import { writeKdbx } from "../../src/kdbx/file/write";
 import {
@@ -271,6 +274,21 @@ describe("readKdbx: refusals", () => {
     expect(
       code(() => inspectKdbxHeader(new ArrayBuffer(KDBX_LIMITS.fileBytes + 1))),
     ).toBe("too_large");
+  });
+
+  it("lets the self-check read back an export with all its attachments", () => {
+    // Past the size check; a buffer of zeros is no database.
+    expect(
+      code(() =>
+        inspectKdbxHeader(
+          new ArrayBuffer(KDBX_LIMITS.fileBytes + 1),
+          KDBX_LIMITS.exportFileBytes,
+        ),
+      ),
+    ).toBe("not_kdbx");
+    expect(KDBX_LIMITS.exportFileBytes).toBeGreaterThanOrEqual(
+      KDBX_EXPORT_ATTACHMENT_BYTES + KDBX_LIMITS.fileBytes,
+    );
   });
 
   it("refuses unknown versions", () => {

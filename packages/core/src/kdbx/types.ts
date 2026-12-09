@@ -28,6 +28,11 @@ export class KdbxError extends Error {
 export const KDBX_LIMITS = {
   /** Largest input file. */
   fileBytes: 128 * 1024 * 1024,
+  /**
+   * Largest own export the self-check reads back: the attachments one
+   * export holds at most (1 GiB) plus as much as an input file may have.
+   */
+  exportFileBytes: (1024 + 128) * 1024 * 1024,
   /** Largest Argon2 memory of an input file. */
   argon2MemoryBytes: 1024 * 1024 * 1024,
   /** Above this, the dialog says opening may take long. */

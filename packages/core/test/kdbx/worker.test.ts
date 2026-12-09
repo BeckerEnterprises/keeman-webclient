@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { readKdbxInWorker, writeKdbxInWorker } from "../../src/kdbx/client";
 import { handleKdbxMessage } from "../../src/kdbx/file/worker";
 import { KDBX_MESSAGE_KIND, type KdbxResponse } from "../../src/kdbx/protocol";
-import { KdbxError, type KdbxExportModel } from "../../src/kdbx/types";
+import {
+  KDBX_LIMITS,
+  KdbxError,
+  type KdbxExportModel,
+} from "../../src/kdbx/types";
 import { fakeKdbxWorker, fixture, utf8 } from "./helpers";
 
 async function failure(promise: Promise<unknown>): Promise<string> {
@@ -167,6 +171,55 @@ describe("KDBX worker protocol", () => {
     expect(
       await failure(writeKdbxInWorker(() => silent.worker, MODEL, "pw")),
     ).toBe("failed");
+  });
+
+  it("reads an own export above the input limit back", async () => {
+    const answers: KdbxResponse[] = [];
+    const post = (message: KdbxResponse) => {
+      answers.push(message);
+    };
+    const read = (id: number, ownExport?: boolean) =>
+      handleKdbxMessage(
+        {
+          kind: KDBX_MESSAGE_KIND,
+          id,
+          op: "read",
+          data: new Uint8Array(KDBX_LIMITS.fileBytes + 1),
+          password: utf8("x"),
+          keyFile: null,
+          ...(ownExport === undefined ? {} : { ownExport }),
+        },
+        post,
+      );
+    await read(1);
+    await read(2, false);
+    await read(3, true);
+    expect(answers.map((a) => [a.id, "code" in a ? a.code : ""])).toEqual([
+      [1, "too_large"],
+      [2, "too_large"],
+      // Past the size check; zeros are no database.
+      [3, "not_kdbx"],
+    ]);
+    // The main thread asks for it only for the self-check of an export.
+    const big = () => new Uint8Array(KDBX_LIMITS.fileBytes + 1);
+    expect(
+      await failure(
+        readKdbxInWorker(() => fakeKdbxWorker().worker, {
+          data: big(),
+          password: "x",
+          keyFile: null,
+        }),
+      ),
+    ).toBe("too_large");
+    expect(
+      await failure(
+        readKdbxInWorker(
+          () => fakeKdbxWorker().worker,
+          { data: big(), password: "x", keyFile: null },
+          { ownExport: true },
+        ),
+      ),
+    ).toBe("not_kdbx");
   });
 
   it("answers malformed requests with failed and wipes secrets", async () => {

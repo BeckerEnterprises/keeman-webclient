@@ -171,7 +171,7 @@ async function submit(): Promise<void> {
     const check = await readKdbxInWorker(
       spawnKdbxWorker,
       { data: bytes, password: password.normalize("NFC"), keyFile: null },
-      { signal: controller.signal },
+      { signal: controller.signal, ownExport: true },
     );
     if (!verifyKdbxExport(model, check)) {
       error.value = { key: "kdbx_selfcheck" };

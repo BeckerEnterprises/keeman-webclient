@@ -106,6 +106,11 @@ export interface KdbxWorkerOptions {
   signal?: AbortSignal;
   /** Called once the header passed its checks, before the key derivation. */
   onHeader?: (header: KdbxHeaderInfo) => void;
+  /**
+   * Reads back an own export: it may hold up to 1 GiB of attachments, more
+   * than an input file may have.
+   */
+  ownExport?: boolean;
 }
 
 /** Opens a KDBX file in a worker. Throws `KdbxError`. */
@@ -135,6 +140,7 @@ export async function readKdbxInWorker(
         data,
         password,
         keyFile,
+        ownExport: options.ownExport === true,
       },
       transfer,
       options.signal,

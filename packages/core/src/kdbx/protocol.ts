@@ -18,6 +18,8 @@ export type KdbxRequest = { kind: typeof KDBX_MESSAGE_KIND; id: number } & (
       /** UTF-8 as typed; `null` = no password. */
       password: Uint8Array | null;
       keyFile: Uint8Array | null;
+      /** The self-check of an own export: its size limit applies. */
+      ownExport?: boolean;
     }
   | { op: "write"; model: KdbxExportModel; password: Uint8Array }
 );

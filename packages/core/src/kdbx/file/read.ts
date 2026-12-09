@@ -67,10 +67,13 @@ export function kdbxErrorOf(error: unknown): KdbxError {
 
 /**
  * Checks signature, version, cipher and KDF without deriving keys.
- * Throws `KdbxError`.
+ * `maxBytes` is the size limit of the file. Throws `KdbxError`.
  */
-export function inspectKdbxHeader(data: ArrayBuffer): KdbxHeaderInfo {
-  if (data.byteLength > KDBX_LIMITS.fileBytes) throw new KdbxError("too_large");
+export function inspectKdbxHeader(
+  data: ArrayBuffer,
+  maxBytes: number = KDBX_LIMITS.fileBytes,
+): KdbxHeaderInfo {
+  if (data.byteLength > maxBytes) throw new KdbxError("too_large");
   let header: kdbxweb.KdbxHeader;
   try {
     header = kdbxweb.KdbxHeader.read(
@@ -314,10 +317,11 @@ export async function readKdbx(
   data: ArrayBuffer,
   credentials: KdbxCredentialsInput,
   onHeader?: (header: KdbxHeaderInfo) => void,
+  maxBytes: number = KDBX_LIMITS.fileBytes,
 ): Promise<KdbxFile> {
   if (credentials.password === null && credentials.keyFile === null)
     throw new KdbxError("no_credentials");
-  const header = inspectKdbxHeader(data);
+  const header = inspectKdbxHeader(data, maxBytes);
   onHeader?.(header);
   try {
     const password =

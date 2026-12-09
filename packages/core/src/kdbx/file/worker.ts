@@ -8,7 +8,7 @@ import {
   type KdbxRequest,
   type KdbxResponse,
 } from "../protocol";
-import { KdbxError } from "../types";
+import { KDBX_LIMITS, KdbxError } from "../types";
 import { readKdbx } from "./read";
 import { writeKdbx } from "./write";
 
@@ -27,7 +27,9 @@ function isRequest(data: unknown): data is KdbxRequest {
     return (
       message.data instanceof Uint8Array &&
       bytesOrNull(message.password) &&
-      bytesOrNull(message.keyFile)
+      bytesOrNull(message.keyFile) &&
+      (message.ownExport === undefined ||
+        typeof message.ownExport === "boolean")
     );
   return (
     message.op === "write" &&
@@ -71,6 +73,9 @@ export async function handleKdbxMessage(
         (header) => {
           post({ ...base, stage: "header", header }, []);
         },
+        data.ownExport === true
+          ? KDBX_LIMITS.exportFileBytes
+          : KDBX_LIMITS.fileBytes,
       );
       post(
         { ...base, stage: "done", ok: true, file },

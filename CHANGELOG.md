@@ -14,6 +14,7 @@ Signed roles need a server that reports `features.roles`; with an older server t
 
 ### Security
 
+- The self-check of a KDBX export reads the file back with a limit of its own (1 GiB of attachments plus 128 MiB). It used the 128 MiB limit for imports, so every export of a database with more than about 128 MiB of attachments failed.
 - Account data reloads run one after the other. Two overlapping reloads could check their copies against the same marks, so a server answering the first with a newer copy and the second with an older one got the older copy installed last without a rollback warning. An older copy no longer replaces one this device wrote meanwhile.
 - A sign-in, second factor, registration or recovery whose answer arrives after this tab logged out (or learned that another tab did) no longer signs in again: the new session is revoked at once and the call fails as `session_invalid`.
 - A lock while the account data was being confirmed no longer lets the decrypted data back into the locked account when it was reloaded or merged after a conflict.
