@@ -109,13 +109,14 @@ test.describe("SSH terminal", () => {
     await expect(screen).toContainText("you typed: echo hi");
     await screen.click();
 
+    // Ending the shell closes the tab; the panel goes with the last one.
     await page.keyboard.type("exit");
     await page.keyboard.press("Enter");
-    await expect(screen).toContainText("Sitzung beendet (Status 0)");
-    await expect(panel.getByTestId("terminal-phase")).toHaveText("beendet");
+    await expect(panel).toHaveCount(0);
+    await expect.poll(() => server.ended()).toBe(1);
 
     // Connecting again asks nothing: the key is stored now.
-    await page.getByTestId("terminal-reconnect").click();
+    await page.getByTestId("detail-ssh-connect").click();
     await expect(panel.getByTestId("terminal-screen")).toContainText(
       "Welcome to web01",
     );
@@ -143,6 +144,8 @@ test.describe("SSH terminal", () => {
     await expect(page.getByTestId("terminal-screen")).toContainText(
       "Der Host-Schlüssel hat sich geändert",
     );
+    // An end with a warning keeps its tab, to be read.
+    await expect(page.getByTestId("terminal-reconnect")).toBeVisible();
     expect(server.passwords).toEqual([]);
   });
 

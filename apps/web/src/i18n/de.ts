@@ -443,7 +443,6 @@ export default {
     end: {
       closed: "Verbindung geschlossen",
       exited: "Sitzung beendet",
-      exitedWith: "Sitzung beendet (Status {status})",
       disconnected: "Verbindung getrennt",
       not_allowed: "Dieses Ziel ist nicht erlaubt",
       unknown_host: "Host nicht gefunden",

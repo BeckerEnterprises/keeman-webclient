@@ -435,7 +435,6 @@ const en: typeof de = {
     end: {
       closed: "Connection closed",
       exited: "Session ended",
-      exitedWith: "Session ended (status {status})",
       disconnected: "Connection lost",
       not_allowed: "This target is not allowed",
       unknown_host: "Host not found",

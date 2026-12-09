@@ -91,11 +91,7 @@ function t(key: string, values?: Record<string, unknown>): string {
 
 /** The end of a session as a line in the terminal. */
 function endLine(end: SshEnd): string {
-  const text =
-    end.reason === "exited" && end.exitStatus !== undefined
-      ? t("terminal.end.exitedWith", { status: end.exitStatus })
-      : t(`terminal.end.${end.reason}`);
-  return `\r\n\x1b[2m[${text}]\x1b[0m\r\n`;
+  return `\r\n\x1b[2m[${t(`terminal.end.${end.reason}`)}]\x1b[0m\r\n`;
 }
 
 /** Stores a trusted host key in the entry, if the access is unchanged. */
@@ -207,10 +203,15 @@ export async function openTerminal(
           : Promise.resolve(),
       onPhase: (phase, end) => {
         store.update(id, { phase, end });
-        if (end) {
-          entry.answerHostKey?.(false);
-          if (end.reason !== "closed") terminal.write(endLine(end));
-        }
+        if (!end) return;
+        entry.answerHostKey?.(false);
+        // A shell that ended normally (exit, logout) closes its tab; any
+        // other end stays with its reason, so it can be read.
+        if (end.reason === "exited")
+          queueMicrotask(() => {
+            closeTerminal(id);
+          });
+        else if (end.reason !== "closed") terminal.write(endLine(end));
       },
       passwordLabel: t("terminal.password"),
     });
