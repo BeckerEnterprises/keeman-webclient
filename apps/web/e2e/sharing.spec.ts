@@ -243,8 +243,9 @@ test.describe("sharing", () => {
     await loginViaUi(second, carol);
     await openDatabasePage(second, alice.vaultId);
     await expect(second.getByTestId("corrupt-list")).toBeVisible();
+    // Everything carries the new key version, which Carol never got.
     await expect(second.getByTestId("corrupt").first()).toContainText(
-      "Schlüssel fehlt",
+      "neuere Schlüsselversion, ohne Schlüssel",
     );
     await expect(second.getByText("Nach der Erneuerung")).toHaveCount(0);
   });
