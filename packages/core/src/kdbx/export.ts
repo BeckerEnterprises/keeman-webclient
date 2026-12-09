@@ -7,6 +7,7 @@
  */
 import type { Entry, EntryContent } from "../model/entry";
 import { KEEPASS_ICONS } from "../model/icons";
+import { sshUri } from "../model/ssh";
 import type { TreeLayout } from "../model/tree";
 import type { Group, IconRef, VaultMeta } from "../model/vault";
 import { keepassRefs } from "./refs";
@@ -31,6 +32,7 @@ const STANDARD_KEYS = new Set([
   "URL",
   "Notes",
   "otp",
+  "ssh",
 ]);
 const ICON_INDEX = new Map(KEEPASS_ICONS.map((name, index) => [name, index]));
 // Not allowed in XML 1.0, including unpaired surrogates.
@@ -88,7 +90,9 @@ export type KdbxExportItem =
       kind: "custom_icon_missing";
       path: readonly string[];
       title: string | null;
-    };
+    }
+  /** An SSH access that breaks the rules, in the entry or a snapshot. */
+  | { kind: "ssh_skipped"; path: readonly string[]; title: string };
 
 export interface KdbxExportReport {
   groups: number;
@@ -243,6 +247,7 @@ class ExportBuilder {
     rename: (from: string, to: string) => void,
     entry: { id: string; path: readonly string[]; title: string },
     onMissingIcon: () => void,
+    onInvalidSsh: () => void,
   ): KdbxExportEntryState {
     const strings = [
       this.#string("Title", content.title, false),
@@ -253,6 +258,10 @@ class ExportBuilder {
     ];
     if (content.otp !== null)
       strings.push(this.#string("otp", content.otp, true));
+    const ssh = content.ssh;
+    if (ssh === "invalid") onInvalidSsh();
+    else if (ssh !== null)
+      strings.push(this.#string("ssh", sshUri(ssh), false));
     const used = new Set(STANDARD_KEYS);
     for (const field of content.fields) {
       const key = this.text(field.name);
@@ -280,6 +289,10 @@ class ExportBuilder {
         .filter((tag) => tag !== ""),
       times: { ...times, expires: content.expires },
       attachments: this.#attachments(content, entry),
+      sshHostKeys:
+        ssh !== null && ssh !== "invalid" && ssh.hostKeys.length > 0
+          ? ssh.hostKeys.join("\n")
+          : null,
     };
   }
 
@@ -296,9 +309,12 @@ class ExportBuilder {
     const uuid = hexOf(id);
     const owner = { id, path, title: value.title };
     // An object, so the check below sees what the callback sets.
-    const icon = { missing: false };
+    const icon = { missing: false, invalidSsh: false };
     const onMissingIcon = () => {
       icon.missing = true;
+    };
+    const onInvalidSsh = () => {
+      icon.invalidSsh = true;
     };
     const readable = value.history.filter((snapshot) => !snapshot.unreadable);
     const history = readable
@@ -316,6 +332,7 @@ class ExportBuilder {
           rename,
           owner,
           onMissingIcon,
+          onInvalidSsh,
         ),
         uuid,
       }));
@@ -326,10 +343,13 @@ class ExportBuilder {
       rename,
       owner,
       onMissingIcon,
+      onInvalidSsh,
     );
     const title = value.title;
     if (icon.missing)
       this.report.items.push({ kind: "custom_icon_missing", path, title });
+    if (icon.invalidSsh)
+      this.report.items.push({ kind: "ssh_skipped", path, title });
     for (const [from, to] of renames)
       this.report.items.push({ kind: "field_renamed", path, title, from, to });
     const skipped = value.history.length - readable.length;
@@ -530,6 +550,7 @@ function sameState(
     tags: string[];
     times: KdbxTimes;
     attachments: KdbxAttachmentRef[];
+    sshHostKeys: string | null;
   },
   pools: Pools,
 ): boolean {
@@ -540,7 +561,8 @@ function sameState(
     comparable(model.strings) === comparable(file.strings) &&
     JSON.stringify(model.tags) === JSON.stringify(file.tags) &&
     sameTimes(model.times, file.times) &&
-    sameAttachments(model.attachments, file.attachments, pools)
+    sameAttachments(model.attachments, file.attachments, pools) &&
+    model.sshHostKeys === file.sshHostKeys
   );
 }
 

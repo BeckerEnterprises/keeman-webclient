@@ -33,6 +33,7 @@ import {
 import { DEFAULT_ICONS, iconName } from "../model/icons";
 import { own } from "../model/json";
 import { siblingOrder } from "../model/sort-key";
+import type { SshValue } from "../model/ssh";
 import { ancestors, buildTree, type TreeLayout } from "../model/tree";
 import {
   resolveText,
@@ -145,6 +146,8 @@ export interface EntryValues {
   readonly expires: string | null;
   /** The TOTP key URI; a secret like the password. */
   readonly otp: string | null;
+  /** SSH access; `"invalid"`: a stored value that breaks the rules. */
+  readonly ssh: SshValue;
   /** Metadata only; file keys stay in the core. */
   readonly attachments: readonly AttachmentInfo[];
 }
@@ -891,6 +894,7 @@ export class VaultProjection {
       tags: content.tags,
       expires: content.expires,
       otp: content.otp,
+      ssh: content.ssh,
       attachments: content.attachments,
     });
     const snapshots = historyOf(parsed.raw);

@@ -592,10 +592,16 @@ function model(): KdbxExportModel {
               protected: true,
             },
             { key: "Host", value: "203.0.113.10", protected: false },
+            {
+              key: "ssh",
+              value: "ssh://web01.example.org:2222/var/www",
+              protected: false,
+            },
           ],
           tags: ["a:b", "c"],
           times: { ...times, expires: "2027-01-01T00:00:00.000Z" },
           attachments: [{ name: "notiz.txt", binary: 0 }],
+          sshHostKeys: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA",
           history: [
             {
               uuid: "0193000a000040008000000000000003",
@@ -608,6 +614,7 @@ function model(): KdbxExportModel {
                 { name: "notiz.txt", binary: 0 },
                 { name: "alt.bin", binary: 1 },
               ],
+              sshHostKeys: null,
             },
           ],
         },
@@ -662,6 +669,10 @@ describe("writeKdbx", () => {
     expect(item?.history[0]?.strings).toEqual([
       { key: "Password", value: "old", protected: true },
     ]);
+    // SSH host keys come back as CustomData and do not count as ignored.
+    expect(item?.sshHostKeys).toBe("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA");
+    expect(item?.history[0]?.sshHostKeys).toBeNull();
+    expect(file.ignored.customData).toBe(0);
     // One binary per content, shared by the entry and its history.
     expect(file.binaries).toHaveLength(2);
     const bytesOf = (ref?: { binary: number }) =>

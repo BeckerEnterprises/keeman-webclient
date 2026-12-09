@@ -360,6 +360,7 @@ describe.skipIf(!available)("keepassxc-cli as independent check", () => {
           tags: [],
           times,
           attachments: [],
+          sshHostKeys: null,
           history: [],
         })),
       },

@@ -62,12 +62,25 @@ describe("KDBX export", () => {
       TEXTS,
     );
     await job.run();
-    const { model, report } = await engine.exportKdbx(job.vaultId ?? "");
+    const vaultId = job.vaultId ?? "";
+    // An SSH access with a host key and without a password goes through
+    // the self-check too.
+    const ssh = await engine.createEntry(vaultId, rootOf(engine, vaultId), {
+      ...emptyDraft(),
+      title: "web01",
+      ssh: {
+        host: "web01.example.org",
+        port: 2222,
+        path: "/var/www",
+        hostKeys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA"],
+      },
+    });
+    const { model, report } = await engine.exportKdbx(vaultId);
     const file = await roundTrip(model);
     expect(verifyKdbxExport(model, file)).toBe(true);
     expect(report).toMatchObject({
       groups: 8,
-      entries: 15,
+      entries: 16,
       corrupt: 0,
       removedCharacters: 0,
       substituteRoot: false,
@@ -86,7 +99,13 @@ describe("KDBX export", () => {
         ...allGroups(root).map((g) => g.uuid),
         ...allEntries(root).map((e) => e.uuid),
       ].sort();
-    expect(uuids(file.root)).toEqual(uuids(original.root));
+    const sshUuid = ssh.id.replaceAll("-", "");
+    expect(uuids(file.root).filter((u) => u !== sshUuid)).toEqual(
+      uuids(original.root),
+    );
+    const server = allEntries(file.root).find((e) => e.uuid === sshUuid);
+    expect(strings(server).ssh).toBe("ssh://web01.example.org:2222/var/www");
+    expect(server?.sshHostKeys).toBe("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA");
     for (const entry of allEntries(original.root)) {
       const exported = allEntries(file.root).find((e) => e.uuid === entry.uuid);
       const before = strings(entry);
@@ -392,6 +411,48 @@ describe("buildKdbxExport rules", () => {
     expect(report.items.filter((i) => i.kind === "field_renamed")).toHaveLength(
       4,
     );
+  });
+
+  it("writes SSH access as an ssh URI with host keys and skips invalid ones", () => {
+    const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA";
+    const source = sourceOf({
+      [ROOT]: group(null, "Root"),
+      e1: entry(ROOT, {
+        title: "web01",
+        ssh: {
+          host: "web01.example.org",
+          port: 2222,
+          path: "app",
+          hostKeys: [key],
+        },
+        fields: [
+          {
+            id: "0193000d-0000-4000-8000-0000000000f1",
+            name: "ssh",
+            value: "stored before",
+          },
+        ],
+        history: [{ schema: 1, title: "web01", ssh: { host: "-bad" } }],
+      }),
+    });
+    const { model, report } = buildKdbxExport(source);
+    const [item] = model.root.entries;
+    expect(item?.strings.slice(5)).toEqual([
+      {
+        key: "ssh",
+        value: "ssh://web01.example.org:2222/~/app",
+        protected: false,
+      },
+      { key: "ssh (2)", value: "stored before", protected: false },
+    ]);
+    expect(item?.sshHostKeys).toBe(key);
+    expect(item?.history[0]?.strings.some((s) => s.key === "ssh")).toBe(false);
+    expect(item?.history[0]?.sshHostKeys).toBeNull();
+    expect(report.items).toContainEqual({
+      kind: "ssh_skipped",
+      path: [],
+      title: "web01",
+    });
   });
 
   it("resolves icons through the group chain and falls back to defaults", () => {

@@ -100,6 +100,9 @@ const reportLines = computed(() => {
       case "custom_icon_missing":
         lines.push(t("kdbx.export.custom_icon_missing", { where }));
         break;
+      case "ssh_skipped":
+        lines.push(t("kdbx.export.ssh_skipped", { where }));
+        break;
       case "snapshots_skipped":
         lines.push(
           t("kdbx.export.snapshots_skipped", { where, count: item.count }),

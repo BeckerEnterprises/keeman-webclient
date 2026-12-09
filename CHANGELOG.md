@@ -61,6 +61,8 @@ Signed roles need a server that reports `features.roles`; with an older server t
 
 ### Added
 
+- SSH access in entries: the editor's new "SSH" section, right after "General", takes host, port (22 by default) and directory; login name and password are those of the entry. Pasting `user@host:port` or an `ssh://` URI into the host fills in the fields. The detail shows `user@host:port` and the directory and copies the matching `ssh` command; the history shows the access, and search finds the host.
+- KDBX: the SSH access goes out as the string `ssh` with an `ssh://` URI (readable in KeePassXC) and its trusted host keys as CustomData `KeeMan.SSH.HostKeys`; the import reads both back.
 - Have this device confirmed: the account page, the banner of an unconfirmed state and the notice at a database ask the other devices; the page waits with the remaining time and reports how many databases were confirmed. Afterwards the device recognises every older state the server delivers. New devices are offered it after the first unlock.
 - The confirmation period and strict mode in the settings; the settings say whether this device is strict.
 - Vault manifest: every database carries an encrypted list of all its objects with a hash of each. After every sync the web client checks what the server delivered against it, also on a new device. If objects are missing, differ or are not listed, the database becomes read-only with the warning "The server is withholding data", the counts and a list on the database page.
@@ -71,12 +73,14 @@ Signed roles need a server that reports `features.roles`; with an older server t
 
 ### Changed
 
+- The entry editor chooses its section (General, TOTP, Fields, Attachments, Icon) from a drop-down list instead of a row of tabs, so a narrow pane no longer scrolls sideways.
 - The main view no longer cancels a navigation started while the first database was still loading.
 - Every save also writes the manifest. Saves of two devices at the same time therefore always meet; the second is planned again without a notice, and only real conflicts count towards the three attempts.
 - Reading a QR code from an image (state code) uses one input for text, file, drop and paste.
 
 ### Fixed
 
+- The editor of a new entry was headed "Edit entry" instead of "New entry".
 - KDBX export no longer fails its self-check ("The created file does not match the database") when an entry has no password or an empty protected field. The file marks such a value as protected, but reading it back turned it into plain text; the self-check now compares the protection only for values that are not empty.
 - Deleting the account could end with "The session has expired" instead of the confirmation, when the server's end of the session reached the tab before the answer to the deletion.
 - Reloading an owner list after a conflict now keeps the points of own attestations and pairings; a list that cannot be loaded is still checked against new points up to its last head.

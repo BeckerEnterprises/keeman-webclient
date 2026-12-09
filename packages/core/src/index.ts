@@ -63,6 +63,15 @@ export {
   type DraftProblem,
   type EntryDraft,
 } from "./model/entry";
+export {
+  parseSshPaste,
+  SSH_DEFAULT_PORT,
+  sshCommand,
+  sshTarget,
+  type SshAccess,
+  type SshProblemKind,
+  type SshValue,
+} from "./model/ssh";
 export { BUILTIN_ICONS, DEFAULT_ICONS } from "./model/icons";
 export {
   faviconIconName,

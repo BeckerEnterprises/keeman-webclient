@@ -20,6 +20,15 @@ import {
 } from "./history";
 import { clone, isPositiveInteger, own, same, seqOf, setOwn } from "./json";
 import {
+  normalizeSsh,
+  parseSsh,
+  sameSsh,
+  sshProblems,
+  storedSsh,
+  type SshProblemKind,
+  type SshValue,
+} from "./ssh";
+import {
   OBJECT_SCHEMA,
   parseIconRef,
   type IconRef,
@@ -52,6 +61,8 @@ export interface EntryContent {
   url: string;
   notes: string;
   otp: string | null;
+  /** SSH access; `"invalid"`: a stored value that breaks the rules. */
+  ssh: SshValue;
   fields: CustomField[];
   attachments: AttachmentInfo[];
   tags: string[];
@@ -94,6 +105,8 @@ export interface EntryDraft {
   fields: { id?: string; name: string; value: string; protected: boolean }[];
   /** A TOTP key URI; an unsupported stored value may stay unchanged. */
   otp: string | null;
+  /** SSH access; an invalid stored value stays unchanged as `"invalid"`. */
+  ssh: SshValue;
   /**
    * Attachment IDs in order: stored ones, and uploads the core staged for
    * this entry. File keys never appear here.
@@ -114,7 +127,9 @@ export type DraftProblem =
   | { kind: "tag_invalid" | "tag_duplicate"; index: number }
   | { kind: "expires_invalid" }
   /** A new `otp` that is no readable TOTP URI, HOTP/Steam, or a migration QR. */
-  | { kind: "otp_invalid" | "otp_unsupported" | "otp_migration" };
+  | { kind: "otp_invalid" | "otp_unsupported" | "otp_migration" }
+  /** A new or changed SSH access that breaks the rules. */
+  | { kind: SshProblemKind };
 
 export const MAX_FIELDS = 100;
 /** Attachments per entry. */
@@ -127,6 +142,7 @@ const RESERVED = new Set([
   "url",
   "notes",
   "otp",
+  "ssh",
 ]);
 const FILE_KEY = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 
@@ -222,6 +238,7 @@ function readContent(raw: JsonObject): {
       url: text(raw, "url"),
       notes: text(raw, "notes"),
       otp: typeof otp === "string" ? otp : null,
+      ssh: parseSsh(own(raw, "ssh")),
       fields: fields.items,
       attachments: attachments.items,
       tags: tags.items,
@@ -316,6 +333,10 @@ export function draftOf(entry: EntryContent): EntryDraft {
     expires: entry.expires,
     fields: entry.fields.map((f) => ({ ...f })),
     otp: entry.otp,
+    ssh:
+      entry.ssh === null || entry.ssh === "invalid"
+        ? entry.ssh
+        : { ...entry.ssh, hostKeys: [...entry.ssh.hostKeys] },
     attachments: entry.attachments.map((a) => a.id),
   };
 }
@@ -353,6 +374,7 @@ export function validateEntryDraft(
   draft: EntryDraft,
   base:
     | (Pick<EntryDraft, "fields" | "otp"> & {
+        ssh?: SshValue;
         attachments: readonly (string | { id: string })[];
       })
     | undefined,
@@ -369,6 +391,8 @@ export function validateEntryDraft(
     const problem = otpProblem(draft.otp);
     if (problem) problems.push(problem);
   }
+  if (!sameSsh(normalizeSsh(draft.ssh), base?.ssh ?? null))
+    for (const kind of sshProblems(draft.ssh)) problems.push({ kind });
   const fieldsChanged = !base || !sameFields(draft.fields, base.fields);
   if (fieldsChanged) {
     if (draft.fields.length > MAX_FIELDS)
@@ -510,6 +534,11 @@ export function applyEntryEdit(
   if (!same(draft.icon, base.icon)) changes.set("icon", draft.icon);
   if (draft.expires !== base.expires) changes.set("expires", draft.expires);
   if (draft.otp !== base.otp) changes.set("otp", storedOtp(draft.otp));
+  const ssh = normalizeSsh(draft.ssh);
+  if (!sameSsh(ssh, base.ssh)) {
+    if (ssh === "invalid") throw new Error("Invalid SSH access");
+    changes.set("ssh", storedSsh(ssh, own(baseRaw, "ssh"), base.ssh));
+  }
   const tags = draft.tags.map((tag) => tag.trim());
   if (!same(tags, base.tags)) changes.set("tags", tags);
   if (!sameFields(draft.fields, base.fields))
@@ -627,6 +656,9 @@ export function newEntry(
     modifiedBy: stamp.userId,
     history: [],
   };
+  const ssh = normalizeSsh(draft.ssh);
+  if (ssh === "invalid") throw new Error("Invalid SSH access");
+  if (ssh !== null) raw.ssh = storedSsh(ssh, undefined, null);
   if (utf8Length(JSON.stringify(raw)) > ENTRY_LIMIT)
     throw new EntryTooLarge("Entry exceeds 1 MiB");
   return raw;
@@ -644,6 +676,7 @@ export function emptyDraft(): EntryDraft {
     expires: null,
     fields: [],
     otp: null,
+    ssh: null,
     attachments: [],
   };
 }

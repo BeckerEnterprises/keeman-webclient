@@ -15,6 +15,7 @@ import WriteNotices from "../WriteNotices.vue";
 import AppDialog from "../ui/AppDialog.vue";
 import SecretValue from "../ui/SecretValue.vue";
 import AttachmentList from "./AttachmentList.vue";
+import SshBlock from "./SshBlock.vue";
 
 const props = defineProps<{
   vaultId: string;
@@ -43,6 +44,7 @@ const fieldNames: Record<string, string> = {
   expires: "entry.expires",
   icon: "entry.icon",
   otp: "totp.label",
+  ssh: "ssh.label",
   attachments: "attachments.title",
 };
 
@@ -152,6 +154,18 @@ async function restore(): Promise<void> {
           secret
           test="history-otp"
         />
+        <SshBlock
+          v-if="item.values.ssh !== null"
+          :class="{ changed: changed('ssh') }"
+          :ssh="item.values.ssh"
+          :username="item.values.username"
+          read-only
+          test="history-ssh"
+        />
+        <div v-else-if="changed('ssh')" class="secret-value changed">
+          <dt>{{ t("ssh.label") }}</dt>
+          <dd class="muted">–</dd>
+        </div>
         <SecretValue
           :class="{ changed: changed('url') }"
           :label="t('entry.url')"

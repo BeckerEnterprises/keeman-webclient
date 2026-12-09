@@ -1107,6 +1107,36 @@ a.button.small {
   max-width: none;
 }
 
+.ssh-target {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.ssh-target .ssh-host {
+  flex: 1;
+  min-width: 0;
+}
+
+.ssh-target .ssh-port {
+  width: 6rem;
+}
+
+.ssh-target input {
+  width: 100%;
+  min-width: 0;
+}
+
+.ssh-block .value {
+  overflow-wrap: anywhere;
+}
+
+.editor-section {
+  display: block;
+  min-width: 12rem;
+  max-width: 100%;
+  margin: var(--gap) 0;
+}
+
 .field-row {
   display: grid;
   grid-template-columns:

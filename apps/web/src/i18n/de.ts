@@ -392,6 +392,21 @@ export default {
         "Zu viele Verweise: Der Wert erscheint wie gespeichert, ohne sie aufzulösen.",
     },
   },
+  ssh: {
+    label: "SSH",
+    host: "Host",
+    port: "Port",
+    path: "Verzeichnis",
+    hostPlaceholder: "server.example.org",
+    pathPlaceholder: "leer = Home-Verzeichnis",
+    pasteHint:
+      "Tipp: „benutzer{'@'}host:port“ in das Feld Host einfügen verteilt die Angaben auf die Felder.",
+    invalid:
+      "Der gespeicherte SSH-Zugang ist ungültig. Er bleibt unverändert, bis du hier einen neuen einträgst oder ihn entfernst.",
+    invalidDetail: "Der gespeicherte SSH-Zugang ist ungültig.",
+    remove: "SSH-Zugang entfernen",
+    copyCommand: "ssh-Befehl kopieren",
+  },
   totp: {
     label: "TOTP",
     copy: "TOTP-Code kopieren",
@@ -455,8 +470,10 @@ export default {
   editor: {
     new: "Neuer Eintrag",
     edit: "Eintrag bearbeiten",
+    section: "Bereich",
     tabs: {
       general: "Allgemein",
+      ssh: "SSH",
       totp: "TOTP",
       fields: "Felder",
       attachments: "Anhänge",
@@ -477,7 +494,7 @@ export default {
       field_name_empty: "Der Feldname fehlt.",
       field_name_too_long: "Der Feldname ist länger als 128 Zeichen.",
       field_name_reserved:
-        "Dieser Name ist reserviert (Titel, Benutzername, Passwort, URL, Notizen, otp).",
+        "Dieser Name ist reserviert (Titel, Benutzername, Passwort, URL, Notizen, otp, ssh).",
       field_name_duplicate: "Diesen Feldnamen gibt es schon.",
       too_many_fields: "Höchstens 100 Felder.",
       too_many_attachments: "Höchstens 50 Anhänge pro Eintrag.",
@@ -490,6 +507,12 @@ export default {
         "HOTP und Steam werden in dieser Version nicht unterstützt.",
       otp_migration:
         "Exporte aus dem Google Authenticator werden in dieser Version nicht unterstützt.",
+      ssh_host_missing: "Bitte einen Host angeben.",
+      ssh_host_invalid:
+        "Der Host darf nur Buchstaben, Ziffern, Punkt, Bindestrich und Unterstrich enthalten und nicht mit einem Bindestrich beginnen; IPv6-Adressen ohne eckige Klammern.",
+      ssh_port_invalid: "Der Port muss eine Zahl von 1 bis 65535 sein.",
+      ssh_path_invalid:
+        "Das Verzeichnis darf höchstens 4096 Zeichen lang sein und keine Steuerzeichen enthalten.",
     },
   },
   totpEditor: {
@@ -622,6 +645,7 @@ export default {
         "{where}: {count} unlesbare frühere Stände übersprungen.",
       custom_icon_missing:
         "{where}: eigenes Icon fehlt oder ist beschädigt; Standard-Icon exportiert.",
+      ssh_skipped: "{where}: ungültiger SSH-Zugang, nicht exportiert.",
     },
     report: {
       top: "oberste Ebene",

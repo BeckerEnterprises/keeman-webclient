@@ -69,7 +69,7 @@ function rawOtp(device: NodeDevice, vaultId: string, title: string) {
 }
 
 async function openEditorTab(page: Page): Promise<void> {
-  await page.getByTestId("editor-tab-totp").click();
+  await page.getByTestId("editor-section").selectOption("totp");
   await expect(page.getByTestId("totp-tab")).toBeVisible();
 }
 
@@ -291,6 +291,7 @@ test.describe("TOTP", () => {
             times: { created: null, modified: null, expires: null },
             attachments: [],
             previousParent: null,
+            sshHostKeys: null,
             history: [],
           },
         ],

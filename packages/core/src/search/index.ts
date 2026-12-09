@@ -40,6 +40,7 @@ export class SearchIndex {
         entry.username,
         entry.url,
         entry.notes,
+        entry.ssh !== null && entry.ssh !== "invalid" ? entry.ssh.host : "",
         ...entry.tags,
         ...entry.fields.map((field) => field.name),
         ...entry.fields.filter((f) => !f.protected).map((f) => f.value),

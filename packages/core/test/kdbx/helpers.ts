@@ -158,6 +158,7 @@ export function kdbxState(
     times: NO_TIMES,
     attachments: [],
     previousParent: null,
+    sshHostKeys: null,
     ...more,
   };
 }

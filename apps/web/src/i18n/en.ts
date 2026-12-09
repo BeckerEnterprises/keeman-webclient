@@ -384,6 +384,21 @@ const en: typeof de = {
         "Too many references: the value is shown as stored, without resolving them.",
     },
   },
+  ssh: {
+    label: "SSH",
+    host: "Host",
+    port: "Port",
+    path: "Directory",
+    hostPlaceholder: "server.example.org",
+    pathPlaceholder: "empty = home directory",
+    pasteHint:
+      "Tip: pasting “user{'@'}host:port” into the Host field fills in the fields.",
+    invalid:
+      "The stored SSH access is invalid. It stays unchanged until you enter a new one here or remove it.",
+    invalidDetail: "The stored SSH access is invalid.",
+    remove: "Remove SSH access",
+    copyCommand: "Copy ssh command",
+  },
   totp: {
     label: "TOTP",
     copy: "Copy TOTP code",
@@ -444,8 +459,10 @@ const en: typeof de = {
   editor: {
     new: "New entry",
     edit: "Edit entry",
+    section: "Section",
     tabs: {
       general: "General",
+      ssh: "SSH",
       totp: "TOTP",
       fields: "Fields",
       attachments: "Attachments",
@@ -466,7 +483,7 @@ const en: typeof de = {
       field_name_empty: "The field name is missing.",
       field_name_too_long: "The field name is longer than 128 characters.",
       field_name_reserved:
-        "This name is reserved (Title, UserName, Password, URL, Notes, otp).",
+        "This name is reserved (Title, UserName, Password, URL, Notes, otp, ssh).",
       field_name_duplicate: "This field name exists already.",
       too_many_fields: "At most 100 fields.",
       too_many_attachments: "At most 50 attachments per entry.",
@@ -478,6 +495,12 @@ const en: typeof de = {
       otp_unsupported: "HOTP and Steam are not supported in this version.",
       otp_migration:
         "Exports from Google Authenticator are not supported in this version.",
+      ssh_host_missing: "Please enter a host.",
+      ssh_host_invalid:
+        "The host may only contain letters, digits, dot, hyphen and underscore and must not start with a hyphen; IPv6 addresses without square brackets.",
+      ssh_port_invalid: "The port must be a number from 1 to 65535.",
+      ssh_path_invalid:
+        "The directory may be at most 4096 characters long and must not contain control characters.",
     },
   },
   totpEditor: {
@@ -605,6 +628,7 @@ const en: typeof de = {
       snapshots_skipped: "{where}: {count} unreadable earlier states skipped.",
       custom_icon_missing:
         "{where}: the custom icon is missing or damaged; default icon exported.",
+      ssh_skipped: "{where}: invalid SSH access, not exported.",
     },
     report: {
       top: "top level",

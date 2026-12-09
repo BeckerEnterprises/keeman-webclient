@@ -11,6 +11,7 @@ import { referencedAttachments } from "../attachments/refs";
 import { ENTRY_LIMIT, setHistory, utf8Length } from "../model/history";
 import { iconHash, isIconPng, newIcon } from "../model/icon";
 import { KEEPASS_ICONS } from "../model/icons";
+import { hostKeysOfText, parseSshUri } from "../model/ssh";
 import { OBJECT_SCHEMA, type IconRef, type Stamp } from "../model/vault";
 import type { OtpProblem } from "../totp/uri";
 import { convertOtp } from "./otp";
@@ -58,6 +59,7 @@ const RESERVED = new Set([
   "url",
   "notes",
   "otp",
+  "ssh",
 ]);
 
 export type KdbxImportMode = "vault" | "group";
@@ -232,6 +234,27 @@ function color(file: KdbxFile): string | null {
   for (const value of [file.meta.color, file.meta.publicColor])
     if (value !== null && /^#[0-9A-Fa-f]{6}$/.test(value)) return value;
   return null;
+}
+
+/** The string `ssh` as an SSH access, with the host keys of the state. */
+function sshOf(state: KdbxEntryState): JsonObject | null {
+  const uri = state.strings.find((item) => item.key === "ssh");
+  const parts = uri === undefined ? undefined : parseSshUri(uri.value);
+  if (parts === undefined) return null;
+  return {
+    host: parts.host,
+    port: parts.port,
+    path: parts.path,
+    hostKeys: hostKeysOfText(state.sshHostKeys),
+  };
+}
+
+/** Strings that became `otp` or `ssh`, so they are no fields. */
+function consumed(
+  otp: ReadonlySet<string>,
+  ssh: JsonObject | null,
+): ReadonlySet<string> {
+  return ssh === null ? otp : new Set([...otp, "ssh"]);
 }
 
 function titleOf(state: KdbxEntryState): string {
@@ -492,6 +515,7 @@ class Planner {
         values.title ?? "",
         values.username ?? "",
       );
+      const ssh = sshOf(state);
       if (current) {
         notes.kept = otp.kept;
         for (const name of otp.unconverted) unconverted.add(name);
@@ -508,7 +532,8 @@ class Planner {
         url: values.url ?? "",
         notes: values.notes ?? "",
         otp: otp.otp,
-        fields: this.#fields(state.strings, otp.consumed, {
+        ...(ssh === null ? {} : { ssh }),
+        fields: this.#fields(state.strings, consumed(otp.consumed, ssh), {
           ids: fieldIds,
           renames,
           skipped,

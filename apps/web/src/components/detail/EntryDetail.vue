@@ -16,6 +16,7 @@ import AppIcon from "../ui/AppIcon";
 import SecretValue from "../ui/SecretValue.vue";
 import EntryHistory from "./EntryHistory.vue";
 import AttachmentList from "./AttachmentList.vue";
+import SshBlock from "./SshBlock.vue";
 import TotpBlock from "./TotpBlock.vue";
 import UrlBlock from "./UrlBlock.vue";
 
@@ -213,6 +214,12 @@ const ref_ = () => [{ kind: "entry" as const, id: props.entryId }];
         :reference="detail.resolved.password.refs"
         :warnings="detail.resolved.password.warnings"
         test="detail-password"
+      />
+      <SshBlock
+        v-if="detail.values.ssh !== null"
+        :ssh="detail.values.ssh"
+        :username="detail.resolved.username.value"
+        test="detail-ssh"
       />
       <TotpBlock
         v-if="detail.summary.totp !== 'none'"

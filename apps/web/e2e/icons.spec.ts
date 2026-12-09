@@ -67,7 +67,7 @@ test.describe("custom icons", () => {
     for (const title of ["Mail", "Shop"]) {
       await entryRow(page, title).click();
       await page.getByTestId("detail-edit").click();
-      await editor.getByTestId("editor-tab-icon").click();
+      await editor.getByTestId("editor-section").selectOption("icon");
       await editor.getByTestId("icon-upload-file").setInputFiles({
         name: "Firma Logo.png",
         mimeType: "image/png",
@@ -182,14 +182,14 @@ test.describe("custom icons", () => {
     await entryRow(page, "Geheimer Host").click();
     await page.getByTestId("detail-edit").click();
     const editor = page.getByTestId("entry-editor");
-    await editor.getByTestId("editor-tab-icon").click();
+    await editor.getByTestId("editor-section").selectOption("icon");
     await expect(editor.getByTestId("icon-favicon-url")).toHaveValue("");
     await expect(editor.getByTestId("icon-favicon")).toBeDisabled();
     await editor.getByTestId("editor-cancel").click();
 
     await entryRow(page, "Beispiel").click();
     await page.getByTestId("detail-edit").click();
-    await editor.getByTestId("editor-tab-icon").click();
+    await editor.getByTestId("editor-section").selectOption("icon");
     const url = editor.getByTestId("icon-favicon-url");
     await expect(url).toHaveValue("https://www.example.com/");
     await editor.getByTestId("icon-favicon").click();

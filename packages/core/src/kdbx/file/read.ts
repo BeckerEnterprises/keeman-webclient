@@ -7,6 +7,7 @@ import * as kdbxweb from "kdbxweb";
 import {
   KDBX_LIMITS,
   KdbxError,
+  SSH_HOST_KEYS_DATA,
   type KdbxEntryFile,
   type KdbxEntryState,
   type KdbxFile,
@@ -198,6 +199,7 @@ function entryState(
       binary: pool.add(binary),
     })),
     previousParent: uuidOrNull(entry.previousParentGroup),
+    sshHostKeys: entry.customData?.get(SSH_HOST_KEYS_DATA)?.value ?? null,
   };
 }
 
@@ -213,7 +215,11 @@ function entryFile(
     (autoType.defaultSequence ?? "") !== ""
   )
     ignored.autoType++;
-  if ((entry.customData?.size ?? 0) > 0) ignored.customData++;
+  // The SSH host keys are taken over; other CustomData is not.
+  if (
+    [...(entry.customData?.keys() ?? [])].some((k) => k !== SSH_HOST_KEYS_DATA)
+  )
+    ignored.customData++;
   if ((entry.fgColor ?? "") !== "" || (entry.bgColor ?? "") !== "")
     ignored.colors++;
   if ((entry.overrideUrl ?? "") !== "") ignored.overrideUrl++;

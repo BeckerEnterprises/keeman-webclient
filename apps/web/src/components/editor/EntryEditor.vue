@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * Editing an entry: General, TOTP, Fields, Attachments, Icon. The save rules of the
- * core apply; unsaved changes are asked about only while
+ * Editing an entry: General, SSH, TOTP, Fields, Attachments, Icon, chosen from a
+ * list so that a narrow pane needs no horizontal scrolling. The save rules of
+ * the core apply; unsaved changes are asked about only while
  * unlocked, because locking discards them.
  */
 import {
@@ -12,6 +13,7 @@ import {
   type EntryBase,
   type EntryDraft,
   type Notice,
+  type SshProblemKind,
   type SyncError,
 } from "@keeman/core";
 import { computed, onBeforeUnmount, onMounted, ref, useId } from "vue";
@@ -28,6 +30,7 @@ import AppIcon from "../ui/AppIcon";
 import IconPicker from "../ui/IconPicker.vue";
 import AttachmentsTab from "./AttachmentsTab.vue";
 import GeneratorPanel from "./GeneratorPanel.vue";
+import SshTab from "./SshTab.vue";
 import TagInput from "./TagInput.vue";
 import TotpTab from "./TotpTab.vue";
 
@@ -59,13 +62,23 @@ function copyDraft(source: EntryDraft): EntryDraft {
     icon: source.icon ? { ...source.icon } : null,
     tags: [...source.tags],
     fields: source.fields.map((field) => ({ ...field })),
+    ssh:
+      source.ssh === null || source.ssh === "invalid"
+        ? source.ssh
+        : { ...source.ssh, hostKeys: [...source.ssh.hostKeys] },
     attachments: [...source.attachments],
   };
 }
 
-const tab = ref<"general" | "totp" | "fields" | "attachments" | "icon">(
+const sections = [
   "general",
-);
+  "ssh",
+  "totp",
+  "fields",
+  "attachments",
+  "icon",
+] as const;
+const tab = ref<(typeof sections)[number]>("general");
 /** A new entry gets its ID now, so attachments can go up before saving. */
 const entryId = props.entryId ?? vaults.engine().newEntryId();
 const storedAttachments = props.entryId
@@ -160,15 +173,18 @@ async function save(): Promise<void> {
   if (busy.value || uploading.value > 0) return;
   problems.value = validateEntryDraft(draft.value, base ? original : undefined);
   if (problems.value.length > 0) {
-    tab.value = problems.value.some((p) => p.kind.startsWith("otp_"))
-      ? "totp"
-      : problems.value.some(
-            (p) => p.kind.startsWith("field_") || p.kind === "too_many_fields",
-          )
-        ? "fields"
-        : problems.value.some((p) => p.kind === "too_many_attachments")
-          ? "attachments"
-          : "general";
+    tab.value = problems.value.some((p) => p.kind.startsWith("ssh_"))
+      ? "ssh"
+      : problems.value.some((p) => p.kind.startsWith("otp_"))
+        ? "totp"
+        : problems.value.some(
+              (p) =>
+                p.kind.startsWith("field_") || p.kind === "too_many_fields",
+            )
+          ? "fields"
+          : problems.value.some((p) => p.kind === "too_many_attachments")
+            ? "attachments"
+            : "general";
     return;
   }
   busy.value = true;
@@ -248,6 +264,11 @@ onBeforeUnmount(() => {
 });
 
 const problemText = (kind: string) => t(`editor.problems.${kind}`);
+const sshProblems = computed(() =>
+  problems.value
+    .map((p) => p.kind)
+    .filter((kind): kind is SshProblemKind => kind.startsWith("ssh_")),
+);
 const otpProblem = computed(() => {
   const found = problems.value.find((p) => p.kind.startsWith("otp_"));
   return found ? problemText(found.kind) : undefined;
@@ -258,30 +279,20 @@ const otpProblem = computed(() => {
   <section
     class="entry-editor"
     data-test="entry-editor"
-    :aria-label="entryId ? t('editor.edit') : t('editor.new')"
+    :aria-label="props.entryId ? t('editor.edit') : t('editor.new')"
     @keydown="onKeydown"
   >
-    <h2>{{ entryId ? t("editor.edit") : t("editor.new") }}</h2>
-    <div class="tabs" role="tablist">
-      <button
-        v-for="name in [
-          'general',
-          'totp',
-          'fields',
-          'attachments',
-          'icon',
-        ] as const"
-        :key="name"
-        type="button"
-        role="tab"
-        :aria-selected="tab === name"
-        :class="{ secondary: tab !== name }"
-        :data-test="`editor-tab-${name}`"
-        @click="tab = name"
-      >
+    <h2>{{ props.entryId ? t("editor.edit") : t("editor.new") }}</h2>
+    <select
+      v-model="tab"
+      class="editor-section"
+      :aria-label="t('editor.section')"
+      data-test="editor-section"
+    >
+      <option v-for="name in sections" :key="name" :value="name">
         {{ t(`editor.tabs.${name}`) }}
-      </button>
-    </div>
+      </option>
+    </select>
 
     <div v-show="tab === 'general'" class="form editor-form">
       <div class="field">
@@ -345,7 +356,7 @@ const otpProblem = computed(() => {
         />
       </div>
       <GeneratorPanel
-        v-if="generator"
+        v-if="generator && tab === 'general'"
         @use="
           (value) => {
             draft.password = value;
@@ -406,6 +417,15 @@ const otpProblem = computed(() => {
         ></textarea>
       </div>
     </div>
+
+    <SshTab
+      v-show="tab === 'ssh'"
+      v-model="draft.ssh"
+      v-model:username="draft.username"
+      v-model:password="draft.password"
+      :stored="original.ssh"
+      :problems="sshProblems"
+    />
 
     <div
       v-show="tab === 'fields'"

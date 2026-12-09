@@ -39,6 +39,9 @@ export const KDBX_LIMITS = {
   argon2HintBytes: 256 * 1024 * 1024,
 } as const;
 
+/** CustomData of an entry state with the SSH host keys, one per line. */
+export const SSH_HOST_KEYS_DATA = "KeeMan.SSH.HostKeys";
+
 /** Export parameters: Argon2id like the account default. */
 export const KDBX_EXPORT_KDF = {
   memoryBytes: 64 * 1024 * 1024,
@@ -100,6 +103,8 @@ export interface KdbxEntryState {
   times: KdbxTimes;
   attachments: KdbxAttachmentRef[];
   previousParent: string | null;
+  /** CustomData `KeeMan.SSH.HostKeys`, if any. */
+  sshHostKeys: string | null;
 }
 
 export interface KdbxEntryFile extends KdbxEntryState {
@@ -162,6 +167,8 @@ export interface KdbxExportEntryState {
   tags: string[];
   times: KdbxTimes;
   attachments: KdbxAttachmentRef[];
+  /** Written as CustomData `KeeMan.SSH.HostKeys`; `null`: none. */
+  sshHostKeys: string | null;
 }
 
 export interface KdbxExportEntry extends KdbxExportEntryState {

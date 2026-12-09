@@ -81,7 +81,7 @@ test.describe("attachments", () => {
 
     await page.getByTestId("new-entry").click();
     await page.getByTestId("editor-title").fill("Dateien");
-    await page.getByTestId("editor-tab-attachments").click();
+    await page.getByTestId("editor-section").selectOption("attachments");
     await page.getByTestId("attachments-file").setInputFiles(files);
     await expect(page.getByTestId("editor-attachment")).toHaveCount(5, {
       timeout: 180_000,
@@ -159,7 +159,7 @@ test.describe("attachments", () => {
 
     // An upload of a new entry that is never saved is deleted again.
     await page.getByTestId("new-entry").click();
-    await page.getByTestId("editor-tab-attachments").click();
+    await page.getByTestId("editor-section").selectOption("attachments");
     const created = page.waitForRequest(
       (request) =>
         request.method() === "POST" && request.url().endsWith("/attachments"),
@@ -190,7 +190,7 @@ test.describe("attachments", () => {
     // Removed from the entry, the attachment stays in its history.
     await entryRow(page, "Vertrag").click();
     await page.getByTestId("detail-edit").click();
-    await page.getByTestId("editor-tab-attachments").click();
+    await page.getByTestId("editor-section").selectOption("attachments");
     await page.getByTestId("editor-attachment-remove").click();
     await page.getByTestId("editor-save").click();
     const detail = page.getByTestId("entry-detail");

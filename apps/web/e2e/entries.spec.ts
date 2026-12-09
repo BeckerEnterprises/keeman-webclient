@@ -33,7 +33,7 @@ test.describe("entries", () => {
     await editor.getByTestId("editor-tag-input").fill("privat");
     await editor.getByTestId("editor-tag-input").press("Enter");
     await editor.getByTestId("editor-notes").fill("Zeile 1\nZeile 2");
-    await editor.getByTestId("editor-tab-fields").click();
+    await editor.getByTestId("editor-section").selectOption("fields");
     await editor.getByTestId("editor-field-add").click();
     await editor.getByTestId("editor-field-name").fill("PIN");
     await editor.getByTestId("editor-field-value").fill("4711");

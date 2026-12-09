@@ -355,6 +355,62 @@ describe("planKdbxImport: rules", () => {
     });
   });
 
+  it("takes an ssh URI with its host keys; other values stay fields", () => {
+    const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA";
+    const file = kdbxFile(
+      kdbxGroup(1, "Root", {
+        entries: [
+          kdbxEntry(
+            2,
+            {
+              Title: "web01",
+              UserName: "root",
+              ssh: "ssh://deploy@web01.example.org:2222/~/app",
+            },
+            {
+              sshHostKeys: `${key}\nbroken`,
+              history: [
+                kdbxState(2, {
+                  Title: "web01",
+                  ssh: "ssh://web01.example.org",
+                }),
+              ],
+            },
+          ),
+          kdbxEntry(3, { Title: "odd", ssh: "web01" }, { sshHostKeys: key }),
+        ],
+      }),
+    );
+    const plan = planKdbxImport(file, options());
+    const web01 = byTitle(plan, "web01");
+    expect(web01.ssh).toEqual({
+      host: "web01.example.org",
+      port: 2222,
+      path: "~/app",
+      hostKeys: [key],
+    });
+    expect(web01.username).toBe("root");
+    expect(fieldsOf(web01)).toEqual([]);
+    expect((web01.history as JsonObject[])[0]?.ssh).toEqual({
+      host: "web01.example.org",
+      port: 22,
+      path: "",
+      hostKeys: [],
+    });
+    const odd = byTitle(plan, "odd");
+    expect(odd.ssh).toBeUndefined();
+    expect(fieldsOf(odd).map((f) => [f.name, f.value])).toEqual([
+      ["ssh (2)", "web01"],
+    ]);
+    expect(plan.report.items).toContainEqual({
+      kind: "field_renamed",
+      path: [],
+      title: "odd",
+      from: "ssh",
+      to: "ssh (2)",
+    });
+  });
+
   it("shortens a suffixed name to 128 code points", () => {
     const name = `Title${"z".repeat(123)}`;
     const file = kdbxFile(

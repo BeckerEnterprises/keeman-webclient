@@ -18,7 +18,9 @@ import {
   entryRow,
   loginViaUi,
   nodeDevice,
+  nodeEntry,
   openDatabases,
+  rootOf,
   strongPassword,
   treeRow,
   type NodeDevice,
@@ -220,6 +222,26 @@ test.describe("KDBX", () => {
       "Mail › Odd fields: eigenes Icon ließ sich nicht lesen",
     );
     await page.getByTestId("kdbx-close").click();
+    // An SSH access goes out as the string `ssh` with its host keys; it
+    // has no password, which the self-check must allow.
+    const ssh = {
+      host: "web01.example.org",
+      port: 2222,
+      path: "/var/www",
+      hostKeys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA"],
+    };
+    const writer = await nodeDevice(account);
+    const sampleId = vaultNamed(writer, "KeeMan Sample").id;
+    await nodeEntry(writer, sampleId, rootOf(writer, sampleId), {
+      title: "web01",
+      username: "root",
+      ssh,
+    });
+    // The page has the new entry before it exports.
+    await page
+      .getByRole("link", { name: "KeeMan Sample", exact: true })
+      .click();
+    await expect(entryRow(page, "web01")).toBeVisible();
 
     await openDatabasePage(page, "KeeMan Sample");
     await page.getByTestId("kdbx-export-open").click();
@@ -250,7 +272,16 @@ test.describe("KDBX", () => {
         cipher: "aes",
         kdf: "argon2id",
       });
-      expect(entriesOf(file.root)).toHaveLength(15);
+      expect(entriesOf(file.root)).toHaveLength(16);
+      const web01 = file.root.entries.find((e) =>
+        e.strings.some((s) => s.key === "Title" && s.value === "web01"),
+      );
+      expect(web01?.strings).toContainEqual({
+        key: "ssh",
+        value: "ssh://web01.example.org:2222/var/www",
+        protected: false,
+      });
+      expect(web01?.sshHostKeys).toBe(ssh.hostKeys[0]);
       // The red square went out as a custom icon.
       expect(file.customIcons).toHaveLength(1);
       if (keepassxc) {
@@ -261,6 +292,18 @@ test.describe("KDBX", () => {
         });
         expect(info.stdout).toContain("Cipher: AES 256-bit");
         expect(info.stdout).toContain("KDF: Argon2id (3 rounds, 65536 KB)");
+        const shown = spawnSync(
+          "keepassxc-cli",
+          ["show", "-q", "-a", "ssh", path, "web01"],
+          {
+            input: `${exportPassword}\n`,
+            encoding: "utf8",
+            env: { ...process.env, LANGUAGE: "en", LC_ALL: "C.UTF-8" },
+          },
+        );
+        expect(shown.stdout.trim()).toBe(
+          "ssh://web01.example.org:2222/var/www",
+        );
       }
 
       // The export imported into a group of the same database.
@@ -281,8 +324,14 @@ test.describe("KDBX", () => {
     }
     const device = await nodeDevice(account);
     const vault = vaultNamed(device, "KeeMan Sample");
-    // 15 entries, plus 13 outside the bin of the second import.
-    expect(vault.entries.size).toBe(28);
+    // 16 entries, plus 14 outside the bin of the second import.
+    expect(vault.entries.size).toBe(30);
+    const imported = [...vault.entries.values()].filter(
+      (e) => e.title === "web01",
+    );
+    expect(imported).toHaveLength(2);
+    for (const item of imported)
+      expect(device.engine.entry(vault.id, item.id)?.values.ssh).toEqual(ssh);
   });
 
   test("imports into a group twice with new IDs and rewritten references", async ({

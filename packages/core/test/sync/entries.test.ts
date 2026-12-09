@@ -230,8 +230,18 @@ describe("search", () => {
           ].map((f) => ({ protected: false, ...f })),
         }),
         draft({ title: "Alt Mail" }),
+        draft({
+          title: "Server",
+          ssh: { host: "web01.example.org", port: 22, path: "", hostKeys: [] },
+        }),
       ],
     );
+    const server = a.engine.search({
+      text: "server",
+      scope: { kind: "all" },
+      includeTrash: false,
+      searchProtected: false,
+    })[0]?.id;
     const other = await a.engine.createVault({ ...NAMES, name: "Zwei" });
     const [elsewhere] = await a.engine.createEntries(
       other,
@@ -263,6 +273,7 @@ describe("search", () => {
     expect(query("geheimzahl")).toEqual([]);
     expect(query("geheimzahl", { searchProtected: true })).toEqual([bank]);
     expect(query("kunde")).toEqual([bank]);
+    expect(query("web01")).toEqual([server]);
     expect(query("   ")).toEqual([]);
     expect(
       query("mail", {

@@ -6,6 +6,7 @@ import * as kdbxweb from "kdbxweb";
 import {
   KDBX_EXPORT_KDF,
   KdbxError,
+  SSH_HOST_KEYS_DATA,
   type KdbxExportEntryState,
   type KdbxExportGroup,
   type KdbxExportModel,
@@ -55,6 +56,10 @@ function fillEntry(
     ]),
   );
   setTimes(entry.times, source.times);
+  if (source.sshHostKeys !== null)
+    entry.customData = new Map([
+      [SSH_HOST_KEYS_DATA, { value: source.sshHostKeys }],
+    ]);
   entry.binaries = new Map();
   for (const attachment of source.attachments) {
     const binary = binaries[attachment.binary];
