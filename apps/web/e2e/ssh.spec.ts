@@ -35,17 +35,13 @@ test.describe("SSH access", () => {
     await editor.getByTestId("editor-section").selectOption("ssh");
     const ssh = editor.getByTestId("ssh-tab");
     await expect(ssh.getByTestId("ssh-port")).toHaveValue("22");
-    await ssh.getByTestId("ssh-host").evaluate((input) => {
-      const data = new DataTransfer();
-      data.setData("text/plain", "deploy@web01.example.org:2222");
-      input.dispatchEvent(
-        new ClipboardEvent("paste", {
-          clipboardData: data,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    });
+    // A real cut and paste: a synthetic paste carries no data in Firefox.
+    const path = ssh.getByTestId("ssh-path");
+    await path.fill("deploy@web01.example.org:2222");
+    await path.press("ControlOrMeta+A");
+    await path.press("ControlOrMeta+X");
+    await expect(path).toHaveValue("");
+    await ssh.getByTestId("ssh-host").press("ControlOrMeta+V");
     await expect(ssh.getByTestId("ssh-host")).toHaveValue("web01.example.org");
     await expect(ssh.getByTestId("ssh-port")).toHaveValue("2222");
     await expect(ssh.getByTestId("ssh-username")).toHaveValue("deploy");
