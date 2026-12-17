@@ -165,10 +165,17 @@ import {
   manifestCost,
   metaOf,
   newRootIntents,
+  hasSection,
+  normalizeSectionName,
+  planDissolveSection,
   planMove,
+  planMoveSection,
   planNewGroup,
+  planNewSection,
+  planRenameSection,
   planRestore,
   planTrash,
+  reorderTarget,
   repairIntents,
   type DeletePlan,
   type GroupProps,
@@ -1857,6 +1864,85 @@ export class SyncEngine {
     });
   }
 
+  /**
+   * Entries of one group one place up (`-1`) or down (`1`) in its order,
+   * past a section heading into the neighbouring section.
+   */
+  async reorderEntries(
+    vaultId: string,
+    entryIds: readonly string[],
+    direction: -1 | 1,
+  ): Promise<WriteResult> {
+    if (entryIds.length === 0) return noChange();
+    const state = this.#state(vaultId);
+    const plan = reorderTarget(layoutOf(this.#ops(state)), entryIds, direction);
+    if (!plan) return noChange();
+    return this.move(vaultId, plan.items, { vaultId, ...plan.target });
+  }
+
+  // ------------------------------------------------------------ sections
+
+  /** A new section at the end of a group's sections; `name` may be empty. */
+  async createSection(
+    vaultId: string,
+    groupId: string,
+    name: string,
+  ): Promise<WriteResult & { id: string }> {
+    const state = this.#state(vaultId);
+    const normalized = normalizeSectionName(name);
+    if (normalized === undefined) throw new SyncError("invalid_name");
+    const id = systemRandomness.id("section_id");
+    const ops = this.#ops(state);
+    const result = await this.#write(state, () =>
+      planNewSection(ops, groupId, id, normalized),
+    );
+    return { ...result, id };
+  }
+
+  async renameSection(
+    vaultId: string,
+    groupId: string,
+    sectionId: string,
+    name: string,
+  ): Promise<WriteResult> {
+    const state = this.#state(vaultId);
+    const normalized = normalizeSectionName(name);
+    if (normalized === undefined) throw new SyncError("invalid_name");
+    const ops = this.#ops(state);
+    return this.#write(state, () =>
+      planRenameSection(ops, groupId, sectionId, normalized),
+    );
+  }
+
+  /** A section with its entries one place up (`-1`) or down (`1`). */
+  async moveSection(
+    vaultId: string,
+    groupId: string,
+    sectionId: string,
+    direction: -1 | 1,
+  ): Promise<WriteResult> {
+    const state = this.#state(vaultId);
+    const ops = this.#ops(state);
+    if (planMoveSection(ops, groupId, sectionId, direction).length === 0)
+      return noChange();
+    return this.#write(state, () =>
+      planMoveSection(ops, groupId, sectionId, direction),
+    );
+  }
+
+  /** Removes a section; its entries join the section above. */
+  async dissolveSection(
+    vaultId: string,
+    groupId: string,
+    sectionId: string,
+  ): Promise<WriteResult> {
+    const state = this.#state(vaultId);
+    const ops = this.#ops(state);
+    return this.#write(state, () =>
+      planDissolveSection(ops, groupId, sectionId),
+    );
+  }
+
   // ------------------------------------------------------------ items
 
   /** Whether a move is allowed, for drag and drop. */
@@ -1983,17 +2069,20 @@ export class SyncEngine {
    * `id` from [`newEntryId`] lets the editor upload attachments before the
    * entry exists.
    */
+  /** A new entry at the end of the group or of one of its sections. */
   async createEntry(
     vaultId: string,
     groupId: string,
     draft: EntryDraft,
     id?: string,
+    section?: string,
   ): Promise<WriteResult & { id: string }> {
     const [created = ""] = await this.createEntries(
       vaultId,
       groupId,
       [draft],
       id === undefined ? undefined : [id],
+      section,
     );
     return { notices: [], id: created };
   }
@@ -2003,12 +2092,16 @@ export class SyncEngine {
     return systemRandomness.id("entry_id");
   }
 
-  /** New entries at the end of a group, in limited batches. */
+  /**
+   * New entries at the end of a group, or of one of its sections, in
+   * limited batches.
+   */
   async createEntries(
     vaultId: string,
     groupId: string,
     drafts: readonly EntryDraft[],
     entryIds?: readonly string[],
+    section?: string,
   ): Promise<string[]> {
     const state = this.#state(vaultId);
     const ops = this.#ops(state);
@@ -2016,7 +2109,8 @@ export class SyncEngine {
     if (
       !isGroupNode(ops, layout, groupId) ||
       layout.inTrash.has(groupId) ||
-      groupId === layout.binId
+      groupId === layout.binId ||
+      (section !== undefined && !hasSection(layout, groupId, section))
     )
       throw new SyncError("invalid_target");
     // The group chain's default icon is copied into new entries.
@@ -2059,6 +2153,7 @@ export class SyncEngine {
             {
               parentId: groupId,
               sortKey: keys[i] ?? "",
+              section,
               draft: { ...draft, icon: draft.icon ?? inherited },
             },
             context,
@@ -2662,7 +2757,11 @@ export class SyncEngine {
         "parentId",
         top.has(item.id) ? target.groupId : ids.map(parent, tombstones),
       );
-      if (top.has(item.id)) setOwn(raw, "sortKey", topKeys.get(item.id) ?? "");
+      if (top.has(item.id)) {
+        setOwn(raw, "sortKey", topKeys.get(item.id) ?? "");
+        // Sections belong to the group the entry leaves.
+        Reflect.deleteProperty(raw, "section");
+      }
       Reflect.deleteProperty(raw, "previousParentId");
       setOwn(raw, "seq", 1);
       setOwn(raw, "modified", now.now);

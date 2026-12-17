@@ -82,6 +82,8 @@ export interface HistorySnapshot extends EntryContent {
 export interface Entry extends EntryContent {
   parentId: string;
   sortKey: string;
+  /** The stored section ID; whether the group has it is the tree's call. */
+  section: string | undefined;
   previousParentId: string | undefined;
   history: HistorySnapshot[];
   /** Invalid list elements, also in snapshots: the entry is read-only. */
@@ -300,6 +302,7 @@ export function inspectEntry(raw: JsonObject): Inspected<Entry> {
     snapshots.push(read.snapshot);
   }
   const sortKey = own(raw, "sortKey");
+  const section = own(raw, "section");
   const previous = own(raw, "previousParentId");
   const modifiedBy = own(raw, "modifiedBy");
   return {
@@ -311,6 +314,7 @@ export function inspectEntry(raw: JsonObject): Inspected<Entry> {
       ...content,
       parentId,
       sortKey: typeof sortKey === "string" ? sortKey : "",
+      section: isUuid(section) ? section : undefined,
       previousParentId: isUuid(previous) ? previous : undefined,
       history: snapshots,
       invalid: invalidCount,
@@ -629,7 +633,12 @@ export function withoutInvalidElements(
 
 /** A new entry. */
 export function newEntry(
-  input: { parentId: string; sortKey: string; draft: EntryDraft },
+  input: {
+    parentId: string;
+    sortKey: string;
+    section?: string;
+    draft: EntryDraft;
+  },
   context: SaveContext,
   added: ReadonlyMap<string, JsonObject> = new Map(),
 ): JsonObject {
@@ -640,6 +649,7 @@ export function newEntry(
     seq: 1,
     parentId: input.parentId,
     sortKey: input.sortKey,
+    ...(input.section === undefined ? {} : { section: input.section }),
     icon: draft.icon,
     title: draft.title,
     username: draft.username,

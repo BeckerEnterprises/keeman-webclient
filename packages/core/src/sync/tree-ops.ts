@@ -9,10 +9,14 @@ import { bucketOf, MANIFEST_SHARDS } from "../model/manifest";
 import { keysAtEnd, keysForInsert, type Sibling } from "../model/sort-key";
 import { isWithin, subtree, type TreeLayout } from "../model/tree";
 import { tokenize } from "../placeholders/tokens";
+import { own } from "../model/json";
 import {
   applyObjectChange,
+  editSections,
   inspectVaultMeta,
   newGroup,
+  SECTION_NAME_MAX,
+  sectionOrder,
   type IconRef,
   type Stamp,
   type VaultMeta,
@@ -24,11 +28,20 @@ import { objectWritable, vaultWritable, type Intent } from "./writer";
 
 export type ItemRef = { kind: "group" | "entry"; id: string };
 
-/** Where moved objects go; `before`: the sibling group to insert before. */
+/**
+ * Where moved objects go. `before`: the sibling group to insert groups
+ * before. For entries, `section` names the target section (`null`: none)
+ * and `beforeEntry` the entry of that section to insert before (missing:
+ * at its end). Without `section`, entries that stay in their group, go
+ * into the recycle bin or come out of it keep their section; others lose
+ * it. Both go to the end of their section then.
+ */
 export interface MoveTarget {
   vaultId: string;
   groupId: string;
   before?: string;
+  section?: string | null;
+  beforeEntry?: string;
 }
 
 export type MoveBlock = "root" | "bin" | "cycle" | "target" | "read_only";
@@ -99,57 +112,118 @@ function groupSiblings(
     });
 }
 
-function entryKeys(
+/** The entries of one section of `parentId` (`undefined`: none), in order. */
+function entrySiblings(
   ops: Ops,
   layout: TreeLayout,
   parentId: string,
+  section: string | undefined,
   without: ReadonlySet<string>,
-): string[] {
+): Sibling[] {
   return (layout.entries.get(parentId) ?? [])
-    .filter((id) => !without.has(id))
-    .map((id) => ops.projection.entry(id)?.sortKey ?? "");
+    .filter((id) => !without.has(id) && layout.entrySection.get(id) === section)
+    .map((id) => {
+      const entry = ops.projection.entry(id);
+      return { id, sortKey: entry?.sortKey ?? "", name: entry?.title ?? "" };
+    });
 }
 
-/** Sort keys for groups and entries placed into `parentId`, plus re-keyed siblings. */
+/** Whether `section` is a valid section of `groupId`. */
+export function hasSection(
+  layout: TreeLayout,
+  groupId: string,
+  section: string,
+): boolean {
+  return layout.sections.get(groupId)?.includes(section) ?? false;
+}
+
+function rekeyIntent(ops: Ops, id: string, sortKey: string): Intent {
+  const object = ops.state.objects.get(id);
+  if (!object || !objectWritable(object)) throw new SyncError("read_only");
+  return {
+    kind: "update",
+    id,
+    baseRaw: object.raw,
+    baseRevision: object.revision,
+    local: applyObjectChange(object.raw, { sortKey }, ops.stamp()),
+  };
+}
+
+interface Placement {
+  keys: Map<string, string>;
+  /** New `section` of entries whose section changes (`undefined`: none). */
+  sections: Map<string, string | undefined>;
+  rekey: Intent[];
+}
+
+/**
+ * Sort keys for groups and entries placed into `to.groupId`, the new
+ * sections of entries, plus re-keyed siblings.
+ */
 function placement(
   ops: Ops,
   layout: TreeLayout,
-  parentId: string,
+  to: MoveTarget,
   items: readonly ItemRef[],
-  before: string | undefined,
-): { keys: Map<string, string>; rekey: Intent[] } {
+): Placement {
+  const parentId = to.groupId;
   const moved = new Set(items.map((i) => i.id));
   const groups = items.filter((i) => i.kind === "group");
   const entries = items.filter((i) => i.kind === "entry");
   const keys = new Map<string, string>();
+  const sections = new Map<string, string | undefined>();
   const rekey: Intent[] = [];
-  if (groups.length > 0) {
-    const siblings = groupSiblings(ops, layout, parentId, moved);
+  const insert = (
+    siblings: Sibling[],
+    before: string | undefined,
+    list: readonly ItemRef[],
+  ) => {
     let index =
       before === undefined ? -1 : siblings.findIndex((s) => s.id === before);
     if (index < 0) index = siblings.length;
-    const insertion = keysForInsert(siblings, index, groups.length);
-    groups.forEach((item, i) => keys.set(item.id, insertion.keys[i] ?? ""));
-    for (const [id, sortKey] of insertion.rekey) {
-      const object = ops.state.objects.get(id);
-      if (!object || !objectWritable(object)) throw new SyncError("read_only");
-      rekey.push({
-        kind: "update",
-        id,
-        baseRaw: object.raw,
-        baseRevision: object.revision,
-        local: applyObjectChange(object.raw, { sortKey }, ops.stamp()),
-      });
-    }
+    const insertion = keysForInsert(siblings, index, list.length);
+    list.forEach((item, i) => keys.set(item.id, insertion.keys[i] ?? ""));
+    for (const [id, sortKey] of insertion.rekey)
+      rekey.push(rekeyIntent(ops, id, sortKey));
+  };
+  if (groups.length > 0)
+    insert(groupSiblings(ops, layout, parentId, moved), to.before, groups);
+  if (entries.length === 0) return { keys, sections, rekey };
+
+  if (to.section !== undefined) {
+    const section = to.section ?? undefined;
+    if (section !== undefined && !hasSection(layout, parentId, section))
+      throw new SyncError("invalid_target");
+    const siblings = entrySiblings(ops, layout, parentId, section, moved);
+    insert(siblings, to.beforeEntry, entries);
+    for (const item of entries) sections.set(item.id, section);
+    return { keys, sections, rekey };
   }
-  if (entries.length > 0) {
-    const entryKeyList = keysAtEnd(
-      entryKeys(ops, layout, parentId, moved),
-      entries.length,
+
+  // Without a target section: keep or lose it, then the end of it.
+  const intoTrash = parentId === layout.binId || layout.inTrash.has(parentId);
+  const bySection = new Map<string | undefined, ItemRef[]>();
+  for (const item of entries) {
+    const stored = ops.projection.entry(item.id)?.section;
+    const keep =
+      layout.parent.get(item.id) === parentId ||
+      intoTrash !== layout.inTrash.has(item.id);
+    if (!keep && stored !== undefined) sections.set(item.id, undefined);
+    const section =
+      keep && stored !== undefined && hasSection(layout, parentId, stored)
+        ? stored
+        : undefined;
+    bySection.set(section, [...(bySection.get(section) ?? []), item]);
+  }
+  for (const [section, list] of bySection) {
+    const siblings = entrySiblings(ops, layout, parentId, section, moved);
+    const ends = keysAtEnd(
+      siblings.map((s) => s.sortKey),
+      list.length,
     );
-    entries.forEach((item, i) => keys.set(item.id, entryKeyList[i] ?? ""));
+    list.forEach((item, i) => keys.set(item.id, ends[i] ?? ""));
   }
-  return { keys, rekey };
+  return { keys, sections, rekey };
 }
 
 /** A real group as previous parent, never the stand-in root. */
@@ -197,6 +271,14 @@ export function checkMove(
   const layout = layoutOf(source);
   const targetLayout = source === target ? layout : layoutOf(target);
   if (!isGroupNode(target, targetLayout, to.groupId))
+    return { ok: false, reason: "target" };
+  if (
+    (typeof to.section === "string" &&
+      !hasSection(targetLayout, to.groupId, to.section)) ||
+    (to.beforeEntry !== undefined &&
+      (to.section === undefined ||
+        targetLayout.parent.get(to.beforeEntry) !== to.groupId))
+  )
     return { ok: false, reason: "target" };
   const across = source !== target;
   if (
@@ -335,7 +417,7 @@ export function planMove(
   const layout = layoutOf(ops);
   if (!isGroupNode(ops, layout, to.groupId))
     throw new SyncError("invalid_target");
-  const { keys, rekey } = placement(ops, layout, to.groupId, items, to.before);
+  const { keys, sections, rekey } = placement(ops, layout, to, items);
   const intoTrash =
     to.groupId === layout.binId || layout.inTrash.has(to.groupId);
   const intents: Intent[] = [...rekey];
@@ -346,6 +428,7 @@ export function planMove(
       parentId: to.groupId,
       sortKey: keys.get(item.id),
     };
+    if (sections.has(item.id)) change.section = sections.get(item.id);
     const inTrash = layout.inTrash.has(item.id);
     if (intoTrash && !inTrash)
       change.previousParentId = previousParent(ops, layout, item.id);
@@ -560,9 +643,8 @@ export function planNewGroup(
   const { keys, rekey } = placement(
     ops,
     layout,
-    parentId,
+    { vaultId: ops.state.id, groupId: parentId },
     [{ kind: "group", id }],
-    undefined,
   );
   return [
     ...rekey,
@@ -576,6 +658,247 @@ export function planNewGroup(
       ),
     },
   ];
+}
+
+// ------------------------------------------------------------ sections
+
+/** Section names as entered: trimmed, at most 256 code points, may be empty. */
+export function normalizeSectionName(text: string): string | undefined {
+  const name = text.trim();
+  return Array.from(name).length <= SECTION_NAME_MAX ? name : undefined;
+}
+
+/** The writable group outside the recycle bin that sections belong to. */
+function sectionGroup(ops: Ops, layout: TreeLayout, groupId: string) {
+  const object = ops.state.objects.get(groupId);
+  const group = ops.projection.group(groupId);
+  if (
+    !object ||
+    !group ||
+    !isGroupNode(ops, layout, groupId) ||
+    groupId === layout.binId ||
+    layout.inTrash.has(groupId)
+  )
+    throw new SyncError("invalid_target");
+  if (!objectWritable(object)) throw new SyncError("read_only");
+  return { object, group };
+}
+
+function sectionsIntent(
+  ops: Ops,
+  object: { raw: JsonObject; revision: number },
+  id: string,
+  sections: unknown[],
+): Intent {
+  return {
+    kind: "update",
+    id,
+    baseRaw: object.raw,
+    baseRevision: object.revision,
+    local: applyObjectChange(object.raw, { sections }, ops.stamp()),
+  };
+}
+
+/** A new section at the end of the group's sections. */
+export function planNewSection(
+  ops: Ops,
+  groupId: string,
+  id: string,
+  name: string,
+): Intent[] {
+  const layout = layoutOf(ops);
+  const { object, group } = sectionGroup(ops, layout, groupId);
+  const [sortKey = ""] = keysAtEnd(
+    group.sections.map((s) => s.sortKey),
+    1,
+  );
+  const stored = own(object.raw, "sections");
+  const list: unknown[] = Array.isArray(stored)
+    ? [...(stored as unknown[])]
+    : [];
+  list.push({ id, name, sortKey });
+  return [sectionsIntent(ops, object, groupId, list)];
+}
+
+export function planRenameSection(
+  ops: Ops,
+  groupId: string,
+  id: string,
+  name: string,
+): Intent[] {
+  const layout = layoutOf(ops);
+  const { object, group } = sectionGroup(ops, layout, groupId);
+  if (!group.sections.some((s) => s.id === id))
+    throw new SyncError("not_found");
+  const list = editSections(own(object.raw, "sections"), id, (item) => ({
+    ...item,
+    name,
+  }));
+  return [sectionsIntent(ops, object, groupId, list)];
+}
+
+/** One place up or down among the sections; `[]`: already at the edge. */
+export function planMoveSection(
+  ops: Ops,
+  groupId: string,
+  id: string,
+  direction: -1 | 1,
+): Intent[] {
+  const layout = layoutOf(ops);
+  const { object, group } = sectionGroup(ops, layout, groupId);
+  const ordered = [...group.sections].sort(sectionOrder);
+  const from = ordered.findIndex((s) => s.id === id);
+  if (from < 0) throw new SyncError("not_found");
+  const others = ordered.filter((s) => s.id !== id);
+  const index = from + direction;
+  if (index < 0 || index > others.length) return [];
+  const insertion = keysForInsert(
+    others.map((s) => ({ id: s.id, sortKey: s.sortKey, name: "" })),
+    index,
+    1,
+  );
+  let list: unknown[] = editSections(
+    own(object.raw, "sections"),
+    id,
+    (item) => ({
+      ...item,
+      sortKey: insertion.keys[0] ?? "",
+    }),
+  );
+  for (const [other, sortKey] of insertion.rekey)
+    list = editSections(list, other, (item) => ({ ...item, sortKey }));
+  return [sectionsIntent(ops, object, groupId, list)];
+}
+
+/**
+ * Removes a section; its entries go, in their order, to the end of the
+ * section above (or of the entries without a section), in one batch.
+ */
+export function planDissolveSection(
+  ops: Ops,
+  groupId: string,
+  id: string,
+): Intent[] {
+  const layout = layoutOf(ops);
+  const { object, group } = sectionGroup(ops, layout, groupId);
+  const ordered = [...group.sections].sort(sectionOrder);
+  const index = ordered.findIndex((s) => s.id === id);
+  if (index < 0) throw new SyncError("not_found");
+  const above = ordered[index - 1]?.id;
+  const members = (layout.entries.get(groupId) ?? []).filter(
+    (entry) => layout.entrySection.get(entry) === id,
+  );
+  const keys = keysAtEnd(
+    entrySiblings(ops, layout, groupId, above, new Set(members)).map(
+      (s) => s.sortKey,
+    ),
+    members.length,
+  );
+  const intents: Intent[] = members.map((entry, i) => {
+    const current = ops.state.objects.get(entry);
+    if (!current || !objectWritable(current)) throw new SyncError("read_only");
+    return {
+      kind: "update",
+      id: entry,
+      baseRaw: current.raw,
+      baseRevision: current.revision,
+      local: applyObjectChange(
+        current.raw,
+        { section: above, sortKey: keys[i] ?? "" },
+        ops.stamp(),
+      ),
+    };
+  });
+  const list = editSections(own(object.raw, "sections"), id, () => undefined);
+  return [sectionsIntent(ops, object, groupId, list), ...intents];
+}
+
+/**
+ * Entries of one group one place up or down in its order: past a section
+ * heading into the neighbouring section. `undefined`: already at the edge.
+ */
+export function reorderTarget(
+  layout: TreeLayout,
+  ids: readonly string[],
+  direction: -1 | 1,
+): { items: ItemRef[]; target: Omit<MoveTarget, "vaultId"> } | undefined {
+  const groupId = layout.parent.get(ids[0] ?? "");
+  if (
+    groupId === undefined ||
+    ids.some((id) => layout.parent.get(id) !== groupId)
+  )
+    throw new SyncError("invalid_target");
+  type Slot =
+    | { kind: "entry"; id: string; section: string | undefined }
+    | { kind: "head"; section: string };
+  const order = layout.entries.get(groupId) ?? [];
+  const sections = layout.sections.get(groupId) ?? [];
+  const inSection = (section: string | undefined): Slot[] =>
+    order
+      .filter((id) => layout.entrySection.get(id) === section)
+      .map((id) => ({ kind: "entry", id, section }));
+  const slots: Slot[] = [
+    ...inSection(undefined),
+    ...sections.flatMap((section): Slot[] => [
+      { kind: "head", section },
+      ...inSection(section),
+    ]),
+  ];
+  const chosen = new Set(ids);
+  const places = slots
+    .map((slot, i) => (slot.kind === "entry" && chosen.has(slot.id) ? i : -1))
+    .filter((i) => i >= 0);
+  const items: ItemRef[] = places.map((i) => {
+    const slot = slots[i];
+    return { kind: "entry", id: slot?.kind === "entry" ? slot.id : "" };
+  });
+  const first = places[0] ?? -1;
+  const last = places[places.length - 1] ?? -1;
+  const next = (i: number) => {
+    const slot = slots[i];
+    return slot?.kind === "entry" && !chosen.has(slot.id) ? slot : undefined;
+  };
+  if (direction < 0) {
+    const above = slots[first - 1];
+    if (!above) return undefined;
+    if (above.kind === "entry")
+      return {
+        items,
+        target: {
+          groupId,
+          section: above.section ?? null,
+          beforeEntry: above.id,
+        },
+      };
+    // Above a heading: the end of the part before it.
+    const before = sections[sections.indexOf(above.section) - 1];
+    return { items, target: { groupId, section: before ?? null } };
+  }
+  const below = slots[last + 1];
+  if (!below) return undefined;
+  if (below.kind === "entry") {
+    const after = next(last + 2);
+    return {
+      items,
+      target: {
+        groupId,
+        section: below.section ?? null,
+        beforeEntry:
+          after && after.section === below.section ? after.id : undefined,
+      },
+    };
+  }
+  // Below a heading: the start of its section.
+  const after = next(last + 2);
+  return {
+    items,
+    target: {
+      groupId,
+      section: below.section,
+      beforeEntry:
+        after && after.section === below.section ? after.id : undefined,
+    },
+  };
 }
 
 /** Encrypted size of a plaintext of `bytes`: padding, envelope, Base64url, op. */

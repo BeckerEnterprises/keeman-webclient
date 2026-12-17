@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   applyObjectChange,
+  editSections,
   inspectGroup,
+  parseSections,
+  sectionOrder,
   inspectVaultMeta,
   mergeObject,
   newGroup,
@@ -100,6 +103,57 @@ describe("vault_meta", () => {
   });
 });
 
+describe("sections", () => {
+  const S1 = "0192b3a4-5c6d-7e8f-9a0b-0000000000a1";
+  const S2 = "0192b3a4-5c6d-7e8f-9a0b-0000000000a2";
+
+  it("reads valid sections and ignores the rest", () => {
+    const stored = [
+      { id: S2, name: "Zwei", sortKey: "a1", extra: 1 },
+      { id: S1, name: "", sortKey: "a0" },
+      { id: S1, name: "duplicate", sortKey: "a2" },
+      { id: "no-uuid", name: "x", sortKey: "a3" },
+      { id: crypto.randomUUID(), name: "x".repeat(257), sortKey: "a4" },
+      { id: crypto.randomUUID(), name: "no key" },
+      "text",
+    ];
+    const sections = parseSections(stored);
+    expect(sections).toEqual([
+      { id: S2, name: "Zwei", sortKey: "a1" },
+      { id: S1, name: "", sortKey: "a0" },
+    ]);
+    expect([...sections].sort(sectionOrder).map((s) => s.id)).toEqual([S1, S2]);
+    expect(parseSections("nope")).toEqual([]);
+    expect(
+      inspectGroup({
+        ...newGroup({ name: "G", parentId: ROOT }, STAMP),
+        sections: stored,
+      }),
+    ).toMatchObject({ status: "ok", value: { sections } });
+  });
+
+  it("edits one section and keeps unknown keys and invalid elements", () => {
+    const stored = [
+      { id: S1, name: "Eins", sortKey: "a0", extra: true },
+      "text",
+      { id: S2, name: "Zwei", sortKey: "a1" },
+    ];
+    expect(
+      editSections(stored, S1, (item) => ({ ...item, name: "Neu" })),
+    ).toEqual([
+      { id: S1, name: "Neu", sortKey: "a0", extra: true },
+      "text",
+      { id: S2, name: "Zwei", sortKey: "a1" },
+    ]);
+    expect(editSections(stored, S2, () => undefined)).toEqual([
+      { id: S1, name: "Eins", sortKey: "a0", extra: true },
+      "text",
+    ]);
+    // The input stays untouched.
+    expect(stored[0]).toMatchObject({ name: "Eins" });
+  });
+});
+
 describe("group", () => {
   it("reads groups and requires name and parentId", () => {
     const raw = newGroup({ name: "Server", parentId: ROOT }, STAMP);
@@ -112,6 +166,7 @@ describe("group", () => {
         icon: { type: "builtin", name: "folder" },
         defaultEntryIcon: null,
         notes: "",
+        sections: [],
         previousParentId: undefined,
       },
     });

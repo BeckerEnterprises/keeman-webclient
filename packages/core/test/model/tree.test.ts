@@ -20,8 +20,12 @@ function g(
   return { id, parentId, sortKey: "", name: id, modified: undefined, ...extra };
 }
 
-function e(id: string, parentId: string): TreeEntryInput {
-  return { id, parentId, sortKey: "", title: id };
+function e(
+  id: string,
+  parentId: string,
+  extra: Partial<TreeEntryInput> = {},
+): TreeEntryInput {
+  return { id, parentId, sortKey: "", title: id, ...extra };
 }
 
 function tree(
@@ -122,6 +126,33 @@ describe("tree", () => {
     const noMeta = tree([g("a", "root")], [], { rootId: undefined });
     expect(noMeta.rootId).toBe("vault");
     expect(noMeta.problems.get("a")).toBe("orphan");
+  });
+
+  it("orders entries without a section first, then by section", () => {
+    const layout = tree(
+      [
+        g("root", null),
+        g("a", "root", { sections: ["s2", "s1"] }),
+        g("b", "root"),
+      ],
+      [
+        e("x1", "a", { section: "s1", sortKey: "a0" }),
+        e("x2", "a", { section: "s2", sortKey: "a1" }),
+        e("x3", "a", { sortKey: "a2" }),
+        e("x4", "a", { section: "s2", sortKey: "a0" }),
+        // A section the group does not have counts as none.
+        e("x5", "a", { section: "gone", sortKey: "a3" }),
+        e("x6", "b", { section: "s1" }),
+      ],
+    );
+    expect(layout.entries.get("a")).toEqual(["x3", "x5", "x4", "x2", "x1"]);
+    expect(layout.sections.get("a")).toEqual(["s2", "s1"]);
+    expect(layout.sections.has("b")).toBe(false);
+    expect(Object.fromEntries(layout.entrySection)).toEqual({
+      x1: "s1",
+      x2: "s2",
+      x4: "s2",
+    });
   });
 
   it("puts the recycle bin last among its siblings, whatever its key", () => {

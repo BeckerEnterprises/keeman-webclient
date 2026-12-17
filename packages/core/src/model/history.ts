@@ -14,12 +14,18 @@ const NOT_CONTENT: ReadonlySet<string> = new Set([
   "modifiedBy",
   "parentId",
   "sortKey",
+  "section",
   "previousParentId",
   "history",
 ]);
 
 /** Fields that describe where an entry or group lies. */
-export const LOCATION_FIELDS = ["parentId", "sortKey", "previousParentId"];
+export const LOCATION_FIELDS = [
+  "parentId",
+  "sortKey",
+  "section",
+  "previousParentId",
+];
 
 /** Size limit of an entry in UTF-8 bytes of its JSON. */
 export const ENTRY_LIMIT = 1024 * 1024;

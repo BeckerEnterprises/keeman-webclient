@@ -52,6 +52,7 @@ import {
   type Group,
   type IconRef,
   type VaultMeta,
+  sectionOrder,
 } from "../model/vault";
 import type { Candidate } from "../sharing/candidate";
 import type { ConnectionState } from "./events";
@@ -67,6 +68,13 @@ export interface CorruptObjectView {
 }
 
 export type TreeNodeProblem = "orphan" | "cycle" | "missing";
+
+/** A section of a group, in display order. */
+export interface SectionView {
+  readonly id: string;
+  /** Empty: shown as a plain line. */
+  readonly name: string;
+}
 
 export interface TreeNode {
   readonly id: string;
@@ -85,7 +93,9 @@ export interface TreeNode {
   readonly parentId: string | null;
   readonly depth: number;
   readonly children: readonly string[];
+  /** In display order: without a section first, then by section. */
   readonly entries: readonly string[];
+  readonly sections: readonly SectionView[];
   readonly inTrash: boolean;
   readonly problem: TreeNodeProblem | undefined;
   readonly writable: boolean;
@@ -109,6 +119,10 @@ export interface EntrySummary {
   readonly vaultId: string;
   /** Display parent group. */
   readonly groupId: string;
+  /** 1-based place in the group's display order. */
+  readonly position: number;
+  /** A valid section of the group, if the entry has one. */
+  readonly section: string | undefined;
   /** Title, username and URL with list references resolved. */
   readonly title: string;
   readonly username: string;
@@ -416,6 +430,7 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 const BY_CONTENT: ReadonlySet<string> = new Set([
   "iconRef",
   "defaultEntryIcon",
+  "sections",
 ]);
 
 /** Shallow equality of view objects; arrays of IDs compared by content. */
@@ -427,9 +442,9 @@ function sameView(a: object, b: object): boolean {
   return keys.every((key) => {
     const x = left[key];
     const y = right[key];
+    if (BY_CONTENT.has(key)) return JSON.stringify(x) === JSON.stringify(y);
     if (Array.isArray(x) && Array.isArray(y))
       return sameList(x as string[], y as string[]);
-    if (BY_CONTENT.has(key)) return JSON.stringify(x) === JSON.stringify(y);
     return x === y;
   });
 }
@@ -564,6 +579,7 @@ export class VaultProjection {
           sortKey: value.sortKey,
           name: value.name,
           modified: timestamp(this.#groups.get(id)?.raw, "modified"),
+          sections: [...value.sections].sort(sectionOrder).map((s) => s.id),
         },
       ]),
     );
@@ -575,6 +591,7 @@ export class VaultProjection {
           parentId: value.parentId,
           sortKey: value.sortKey,
           title: value.title,
+          section: value.section,
         },
       ]),
     );
@@ -662,6 +679,11 @@ export class VaultProjection {
         depth: layout.depth.get(id) ?? 0,
         children: layout.children.get(id) ?? [],
         entries: layout.entries.get(id) ?? [],
+        sections: group
+          ? [...group.value.sections]
+              .sort(sectionOrder)
+              .map((s) => ({ id: s.id, name: s.name }))
+          : [],
         inTrash: layout.inTrash.has(id),
         problem: kind === "root" && layout.missingRoot ? "missing" : problem,
         writable: writableObject(object),
@@ -676,6 +698,9 @@ export class VaultProjection {
     this.#nodes.clear();
     for (const [id, node] of nodes) this.#nodes.set(id, node);
 
+    const positions = new Map<string, number>();
+    for (const list of layout.entries.values())
+      list.forEach((id, i) => positions.set(id, i + 1));
     const entries = new Map<string, EntrySummary>();
     for (const [id, { value }] of this.#entries) {
       const object = state.objects.get(id);
@@ -696,6 +721,8 @@ export class VaultProjection {
         id,
         vaultId: state.id,
         groupId,
+        position: positions.get(id) ?? 0,
+        section: layout.entrySection.get(id),
         title: listed("title"),
         username: listed("username"),
         url: listed("url"),

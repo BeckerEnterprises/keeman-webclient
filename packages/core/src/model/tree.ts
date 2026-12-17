@@ -1,7 +1,8 @@
 /**
  * The tree as shown: root, recycle bin, orphans and cycles. Every
- * group and entry gets a display parent; nothing is dropped. Linear in the
- * number of objects.
+ * group and entry gets a display parent; nothing is dropped. Entries of a
+ * group come without a section first, then section by section. Linear in
+ * the number of objects, apart from sorting.
  */
 import type { Sibling } from "./sort-key";
 
@@ -11,6 +12,8 @@ export interface TreeGroupInput {
   readonly sortKey: string;
   readonly name: string;
   readonly modified: string | undefined;
+  /** Valid section IDs in display order. */
+  readonly sections?: readonly string[];
 }
 
 export interface TreeEntryInput {
@@ -18,6 +21,8 @@ export interface TreeEntryInput {
   readonly parentId: string;
   readonly sortKey: string;
   readonly title: string;
+  /** The stored section ID, valid or not. */
+  readonly section?: string;
 }
 
 export interface TreeInput {
@@ -44,8 +49,15 @@ export interface TreeLayout {
   parent: ReadonlyMap<string, string>;
   /** Child groups per group, sorted; the recycle bin last. */
   children: ReadonlyMap<string, readonly string[]>;
-  /** Entries per group, sorted by key, title and ID. */
+  /**
+   * Entries per group: without a section first, then by section; each
+   * part sorted by key, title and ID.
+   */
   entries: ReadonlyMap<string, readonly string[]>;
+  /** Section IDs per group in display order (groups without: none). */
+  sections: ReadonlyMap<string, readonly string[]>;
+  /** The section of each entry that has a valid one in its group. */
+  entrySection: ReadonlyMap<string, string>;
   depth: ReadonlyMap<string, number>;
   /** Groups and entries below the recycle bin (not the bin itself). */
   inTrash: ReadonlySet<string>;
@@ -137,7 +149,16 @@ export function buildTree(input: TreeInput): TreeLayout {
     }
   }
 
+  const sections = new Map<string, readonly string[]>();
+  const rank = new Map<string, Map<string, number>>();
+  for (const group of groups.values()) {
+    if (!group.sections || group.sections.length === 0) continue;
+    sections.set(group.id, group.sections);
+    rank.set(group.id, new Map(group.sections.map((id, i) => [id, i])));
+  }
+
   const entryLists = new Map<string, string[]>();
+  const entrySection = new Map<string, string>();
   for (const entry of entries.values()) {
     let of = entry.parentId;
     if (!isParent(of)) {
@@ -146,14 +167,26 @@ export function buildTree(input: TreeInput): TreeLayout {
     }
     parent.set(entry.id, of);
     if (of === binId || inTrash.has(of)) inTrash.add(entry.id);
+    if (entry.section !== undefined && rank.get(of)?.has(entry.section))
+      entrySection.set(entry.id, entry.section);
     add(entryLists, of, entry.id);
   }
   const entrySibling = (id: string): Sibling => {
     const entry = entries.get(id);
     return { id, sortKey: entry?.sortKey ?? "", name: entry?.title ?? "" };
   };
-  for (const list of entryLists.values())
-    list.sort((a, b) => input.order(entrySibling(a), entrySibling(b)));
+  for (const [of, list] of entryLists) {
+    const ranks = rank.get(of);
+    // Without a section (-1) first, then the sections in their order.
+    const place = (id: string): number => {
+      const section = entrySection.get(id);
+      return section === undefined ? -1 : (ranks?.get(section) ?? -1);
+    };
+    list.sort(
+      (a, b) =>
+        place(a) - place(b) || input.order(entrySibling(a), entrySibling(b)),
+    );
+  }
 
   return {
     rootId,
@@ -162,6 +195,8 @@ export function buildTree(input: TreeInput): TreeLayout {
     parent,
     children,
     entries: entryLists,
+    sections,
+    entrySection,
     depth,
     inTrash,
     problems,

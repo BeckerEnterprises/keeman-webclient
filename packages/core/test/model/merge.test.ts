@@ -91,6 +91,35 @@ describe("entry merge", () => {
     expect(result.merged.history).toEqual([]);
   });
 
+  it("counts the section as part of the location", () => {
+    const sectioned = { ...base, section: B, sortKey: "a7" };
+    const result = mergeEntry(
+      base,
+      sectioned,
+      { ...base, title: "S" },
+      STAMP,
+      10,
+    );
+    expect(result.merged).toMatchObject({
+      section: B,
+      sortKey: "a7",
+      title: "S",
+    });
+    expect(result.conflicts).toEqual([]);
+    // Both moved: the server's place, section included, without notice.
+    const both = mergeEntry(
+      base,
+      sectioned,
+      { ...base, sortKey: "a9" },
+      STAMP,
+      10,
+    );
+    expect(both.merged).toMatchObject({ sortKey: "a9" });
+    expect(both.merged).not.toHaveProperty("section");
+    expect(both.conflicts).toEqual([]);
+    expect(both.merged.history).toEqual([]);
+  });
+
   it("refuses when the conflict snapshot cannot be stored", () => {
     const local = { ...base, password: "mine" };
     const server = { ...base, password: "theirs" };

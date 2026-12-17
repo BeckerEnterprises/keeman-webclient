@@ -33,6 +33,16 @@ export interface VaultMeta {
   historyMaxItems: number;
 }
 
+/** A section of a group's entries; an empty name is a plain line. */
+export interface Section {
+  id: string;
+  name: string;
+  sortKey: string;
+}
+
+/** Names of sections: at most 256 code points, empty allowed. */
+export const SECTION_NAME_MAX = 256;
+
 export interface Group {
   name: string;
   parentId: string | null;
@@ -41,6 +51,8 @@ export interface Group {
   /** Copied into new entries of this group; `null`: inherited. */
   defaultEntryIcon: IconRef | null;
   notes: string;
+  /** Valid sections in stored order; see `sectionOrder` for display. */
+  sections: Section[];
   /** Only meaningful in the recycle bin. */
   previousParentId: string | undefined;
 }
@@ -91,6 +103,62 @@ export function parseIconRef(value: unknown): IconRef | undefined {
     return { type, name };
   if (type === "custom" && isUuid(id)) return { type, id };
   return undefined;
+}
+
+/**
+ * The valid sections of a stored `sections` value: objects with a UUID
+ * `id`, a `name` of at most 256 code points and a string `sortKey`. Later
+ * elements with an ID already seen and invalid elements are ignored; they
+ * stay in the stored list.
+ */
+export function parseSections(value: unknown): Section[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const sections: Section[] = [];
+  for (const item of value) {
+    if (!isJsonObject(item)) continue;
+    const id = own(item, "id");
+    const name = own(item, "name");
+    const sortKey = own(item, "sortKey");
+    if (
+      !isUuid(id) ||
+      seen.has(id) ||
+      typeof name !== "string" ||
+      Array.from(name).length > SECTION_NAME_MAX ||
+      typeof sortKey !== "string"
+    )
+      continue;
+    seen.add(id);
+    sections.push({ id, name, sortKey });
+  }
+  return sections;
+}
+
+/** Display order of sections: by key (code units), then ID. */
+export function sectionOrder(a: Section, b: Section): number {
+  if (a.sortKey !== b.sortKey) return a.sortKey < b.sortKey ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * The stored `sections` list with `edit` applied to every element named
+ * `id`, or without them when `edit` returns `undefined`. Other elements,
+ * also invalid ones, stay as they are.
+ */
+export function editSections(
+  stored: unknown,
+  id: string,
+  edit: (item: JsonObject) => JsonObject | undefined,
+): unknown[] {
+  const list = Array.isArray(stored) ? stored : [];
+  const result: unknown[] = [];
+  for (const item of list) {
+    if (isJsonObject(item) && own(item, "id") === id) {
+      const next = edit(clone(item));
+      if (next !== undefined) result.push(next);
+    } else result.push(JSON.parse(JSON.stringify(item)) as unknown);
+  }
+  return result;
 }
 
 function iconRef(value: unknown, fallback: string): IconRef {
@@ -170,6 +238,7 @@ export function inspectGroup(raw: JsonObject): Inspected<Group> {
       icon: iconRef(own(r, "icon"), "folder"),
       defaultEntryIcon: parseIconRef(own(r, "defaultEntryIcon")) ?? null,
       notes: string(r, "notes", ""),
+      sections: parseSections(own(r, "sections")),
       previousParentId: isUuid(previous) ? previous : undefined,
     };
   });
