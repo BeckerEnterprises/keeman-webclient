@@ -1173,20 +1173,23 @@ export class FakeServer {
           return problem(400, "validation_failed");
         for (const [id, r] of this.confirmations)
           if (r.sessionId === session.id) this.confirmations.delete(id);
+        // One reading of the clock: a millisecond between two would
+        // report 299 seconds instead of the whole period.
+        const now = this.now();
         const request: FakeConfirmation = {
           id: newId(),
           userId: user.user_id,
           sessionId: session.id,
           nonce: data.nonce,
-          created: this.now(),
-          expiresAt: this.now() + this.confirmationTtlMs,
+          created: now,
+          expiresAt: now + this.confirmationTtlMs,
           answer: undefined,
         };
         this.confirmations.set(request.id, request);
         return reply(201, {
           request_id: request.id,
           expires_at: new Date(request.expiresAt).toISOString(),
-          expires_in: left(request),
+          expires_in: Math.floor(this.confirmationTtlMs / 1000),
         });
       }
       if (method === "GET") {
