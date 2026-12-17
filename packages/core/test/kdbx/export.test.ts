@@ -159,7 +159,8 @@ describe("KDBX export", () => {
     ]);
     expect(report.items).toEqual([]);
     // Attachments were not imported, so nothing is lost here.
-    expect(file.root.groups.map((g) => g.name)).toEqual(["Papierkorb", "Root"]);
+    // The recycle bin is last, as in the tree.
+    expect(file.root.groups.map((g) => g.name)).toEqual(["Root", "Papierkorb"]);
   });
 
   it("passes the self-check with empty protected values, not with a lost protection", async () => {

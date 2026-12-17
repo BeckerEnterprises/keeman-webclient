@@ -124,6 +124,31 @@ describe("tree", () => {
     expect(noMeta.problems.get("a")).toBe("orphan");
   });
 
+  it("puts the recycle bin last among its siblings, whatever its key", () => {
+    const layout = tree([
+      g("root", null),
+      g("bin", "root", { sortKey: "a0" }),
+      g("b", "root", { sortKey: "a2" }),
+      g("a", "root", { sortKey: "a1" }),
+      g("c", "root"),
+      g("sub", "a", { sortKey: "a1" }),
+      g("sub0", "a", { sortKey: "a0" }),
+    ]);
+    expect(layout.children.get("root")).toEqual(["c", "a", "b", "bin"]);
+    expect(layout.children.get("a")).toEqual(["sub0", "sub"]);
+    // Without a bin, the same group sorts by its key.
+    const plain = [
+      g("root", null),
+      g("bin", "root"),
+      g("a", "root", { sortKey: "a1" }),
+    ];
+    expect(tree(plain).children.get("root")).toEqual(["a", "bin"]);
+    expect(tree(plain, [], { binId: null }).children.get("root")).toEqual([
+      "bin",
+      "a",
+    ]);
+  });
+
   it("has no bin when it is the root or missing", () => {
     expect(
       tree([g("root", null)], [], { binId: "root" }).binId,

@@ -35,10 +35,22 @@ test.describe("tree", () => {
     await expect(treeRow(page, "Gamma")).toBeVisible();
     await expect(groupNames(page)).toHaveText(["Alpha", "Beta", "Gamma"]);
 
+    // The recycle bin is the last row; it does not move, and neither does
+    // anything below it.
+    await expect(
+      page.locator("[data-test=tree-row]:not([data-kind=root])").last(),
+    ).toHaveAttribute("data-kind", "bin");
+    await treeRow(page, "Papierkorb").click({ button: "right" });
+    await expect(page.getByTestId("menu-emptyBin")).toBeVisible();
+    await expect(page.getByTestId("menu-up")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await treeRow(page, "Gamma").click({ button: "right" });
+    await expect(page.getByTestId("menu-down")).toBeDisabled();
+    await expect(page.getByTestId("menu-up")).toBeEnabled();
+    await page.keyboard.press("Escape");
+
     // Arrow keys and F2.
     await root.focus();
-    await page.keyboard.press("ArrowDown");
-    await expect(treeRow(page, "Papierkorb")).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(treeRow(page, "Alpha")).toBeFocused();
     await page.keyboard.press("F2");

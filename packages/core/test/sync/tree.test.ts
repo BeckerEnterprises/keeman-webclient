@@ -34,7 +34,7 @@ describe("groups in the tree", () => {
     const bin = binOf(a.engine, a.vaultId);
     expect(
       names(a.engine, a.vaultId, node(a.engine, a.vaultId, root).children),
-    ).toEqual(["Papierkorb", "Eins", "Zwei"]);
+    ).toEqual(["Eins", "Zwei", "Papierkorb"]);
     expect(node(a.engine, a.vaultId, child.id)).toMatchObject({
       kind: "group",
       icon: "server",
@@ -54,24 +54,32 @@ describe("groups in the tree", () => {
     await a.engine.reorderGroup(a.vaultId, two.id, -1);
     expect(
       names(a.engine, a.vaultId, node(a.engine, a.vaultId, root).children),
-    ).toEqual(["Papierkorb", "Zwei", "Eins"]);
-    expect((await a.engine.reorderGroup(a.vaultId, bin, -1)).notices).toEqual(
-      [],
-    );
-    await a.engine.move(a.vaultId, [groupRef(one.id)], {
+    ).toEqual(["Zwei", "Eins", "Papierkorb"]);
+    // The recycle bin stays last: it does not move, nothing moves below it.
+    const before = stored(a.server, a.vaultId, one.id).revision;
+    for (const [id, direction] of [
+      [bin, -1],
+      [bin, 1],
+      [one.id, 1],
+    ] as const)
+      expect(
+        (await a.engine.reorderGroup(a.vaultId, id, direction)).notices,
+      ).toEqual([]);
+    expect(stored(a.server, a.vaultId, one.id).revision).toBe(before);
+    await a.engine.move(a.vaultId, [groupRef(two.id)], {
       vaultId: a.vaultId,
       groupId: root,
       before: bin,
     });
     expect(
       names(a.engine, a.vaultId, node(a.engine, a.vaultId, root).children),
-    ).toEqual(["Eins", "Papierkorb", "Zwei"]);
+    ).toEqual(["Eins", "Zwei", "Papierkorb"]);
     // Only the moved group was written.
     expect(stored(a.server, a.vaultId, bin).revision).toBe(1);
     const b = await secondDevice(a.server);
     expect(
       names(b.engine, a.vaultId, node(b.engine, a.vaultId, root).children),
-    ).toEqual(["Eins", "Papierkorb", "Zwei"]);
+    ).toEqual(["Eins", "Zwei", "Papierkorb"]);
     await a.engine.updateGroup(a.vaultId, child.id, {
       notes: "neu",
       defaultEntryIcon: null,

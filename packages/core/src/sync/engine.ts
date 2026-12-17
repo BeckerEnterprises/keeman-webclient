@@ -1842,11 +1842,13 @@ export class SyncEngine {
     const layout = layoutOf(this.#ops(state));
     const parent = layout.parent.get(groupId);
     if (parent === undefined) throw new SyncError("invalid_target");
-    const others = (layout.children.get(parent) ?? []).filter(
-      (id) => id !== groupId,
+    if (groupId === layout.binId) return noChange();
+    // The recycle bin stays last: nothing moves below it.
+    const siblings = (layout.children.get(parent) ?? []).filter(
+      (id) => id !== layout.binId,
     );
-    const index =
-      (layout.children.get(parent) ?? []).indexOf(groupId) + direction;
+    const others = siblings.filter((id) => id !== groupId);
+    const index = siblings.indexOf(groupId) + direction;
     if (index < 0 || index > others.length) return noChange();
     return this.move(vaultId, [{ kind: "group", id: groupId }], {
       vaultId,

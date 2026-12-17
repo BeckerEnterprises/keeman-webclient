@@ -81,6 +81,10 @@ function writable(state: VaultState, id: string): boolean {
   return object !== undefined && objectWritable(object);
 }
 
+/**
+ * The groups below `parentId` whose keys place others, without the
+ * recycle bin: it always comes last, whatever its key.
+ */
 function groupSiblings(
   ops: Ops,
   layout: TreeLayout,
@@ -88,7 +92,7 @@ function groupSiblings(
   without: ReadonlySet<string>,
 ): Sibling[] {
   return (layout.children.get(parentId) ?? [])
-    .filter((id) => !without.has(id))
+    .filter((id) => !without.has(id) && id !== layout.binId)
     .map((id) => {
       const group = ops.projection.group(id);
       return { id, sortKey: group?.sortKey ?? "", name: group?.name ?? "" };

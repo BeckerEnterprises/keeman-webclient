@@ -170,6 +170,16 @@ function openMenu(row: Row, x?: number, y?: number): void {
   };
 }
 
+/** The last group that can move down: the recycle bin below stays last. */
+function lastMovable(row: Row): boolean {
+  if (row.posInSet === row.setSize) return true;
+  const parent = row.node.parentId;
+  const siblings =
+    parent === null ? [] : (row.vault.tree.nodes.get(parent)?.children ?? []);
+  const next = siblings[row.posInSet];
+  return next !== undefined && next === row.vault.tree.binId;
+}
+
 const menuItems = computed<MenuItem[]>(() => {
   const row = menu.value?.row;
   if (!row) return [];
@@ -241,7 +251,7 @@ const menuItems = computed<MenuItem[]>(() => {
         key: "down",
         label: t("tree.down"),
         ui: "down",
-        disabled: !node.writable || row.posInSet === row.setSize,
+        disabled: !node.writable || lastMovable(row),
       });
       items.push({
         key: "delete",

@@ -122,13 +122,14 @@ describe("KDBX import job", () => {
     expect(engine.entry(vaultId, ROBOT)?.values.password).toBe(
       "{REF:P@I:01930065000040008000000000000065}",
     );
-    // Both copies of the KDBX root sit at the end of the target group.
+    // Both copies of the KDBX root sit at the end of the target group,
+    // before the recycle bin, which always comes last.
     const children =
       vault(engine, vaultId).tree.nodes.get(rootOf(engine, vaultId))
         ?.children ?? [];
     expect(
       children.map((id) => vault(engine, vaultId).tree.nodes.get(id)?.name),
-    ).toEqual(["Papierkorb", "Sample", "Sample"]);
+    ).toEqual(["Sample", "Sample", "Papierkorb"]);
   });
 
   it("fixes earlier references when a later object meets an unknown tombstone", async () => {

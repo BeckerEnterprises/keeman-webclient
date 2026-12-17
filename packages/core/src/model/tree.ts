@@ -42,7 +42,7 @@ export interface TreeLayout {
   binId: string | undefined;
   /** Display parent of every group except the root, and of every entry. */
   parent: ReadonlyMap<string, string>;
-  /** Child groups per group, sorted. */
+  /** Child groups per group, sorted; the recycle bin last. */
   children: ReadonlyMap<string, readonly string[]>;
   /** Entries per group, sorted by key, title and ID. */
   entries: ReadonlyMap<string, readonly string[]>;
@@ -109,17 +109,21 @@ export function buildTree(input: TreeInput): TreeLayout {
     else map.set(key, [id]);
   };
   for (const [id, of] of parent) add(children, of, id);
-  const groupSibling = (id: string): Sibling => {
-    const group = groups.get(id);
-    return { id, sortKey: group?.sortKey ?? "", name: group?.name ?? "" };
-  };
-  for (const list of children.values())
-    list.sort((a, b) => input.order(groupSibling(a), groupSibling(b)));
-
   const binId =
     input.binId !== null && input.binId !== rootId && groups.has(input.binId)
       ? input.binId
       : undefined;
+  const groupSibling = (id: string): Sibling => {
+    const group = groups.get(id);
+    return { id, sortKey: group?.sortKey ?? "", name: group?.name ?? "" };
+  };
+  // The recycle bin comes last among its siblings, whatever its key.
+  const last = (id: string): number => (id === binId ? 1 : 0);
+  for (const list of children.values())
+    list.sort(
+      (a, b) =>
+        last(a) - last(b) || input.order(groupSibling(a), groupSibling(b)),
+    );
   const depth = new Map<string, number>([[rootId, 0]]);
   const inTrash = new Set<string>();
   const queue = [rootId];
