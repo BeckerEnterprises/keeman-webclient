@@ -2,13 +2,14 @@
 /**
  * The second factor of a login or a recovery: TOTP code, backup
  * code or passkey, as offered by `methods`. Codes are cleared after each
- * attempt; nothing is retried automatically.
+ * attempt; nothing is retried automatically. A preselected or chosen
+ * passkey starts at once; cancelling that start shows no message.
  */
 import type { SecondFactorMethod } from "@keeman/core";
 import { computed, nextTick, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { toUiError, type UiError } from "../errors";
-import { webauthnSupported } from "../webauthn";
+import { WebauthnError, webauthnSupported } from "../webauthn";
 import ErrorNotice from "./ErrorNotice.vue";
 
 type Mode = "totp" | "backup" | "passkey";
@@ -42,7 +43,27 @@ async function focus(): Promise<void> {
   input.value?.focus();
 }
 
-onMounted(focus);
+/**
+ * Starts the passkey without a click. A cancel (or a browser that wants a
+ * click first) leaves the step as it is, with the button for a new try.
+ */
+async function startPasskey(): Promise<void> {
+  busy.value = true;
+  error.value = undefined;
+  try {
+    await props.passkey();
+  } catch (caught) {
+    if (!(caught instanceof WebauthnError && caught.reason === "cancelled"))
+      error.value = toUiError(caught);
+  } finally {
+    busy.value = false;
+  }
+}
+
+onMounted(() => {
+  if (mode.value === "passkey") void startPasskey();
+  else void focus();
+});
 
 async function attempt(run: () => Promise<void>): Promise<void> {
   busy.value = true;
@@ -69,7 +90,8 @@ async function choose(next: Mode): Promise<void> {
   mode.value = next;
   code.value = "";
   error.value = undefined;
-  await focus();
+  if (next === "passkey") await startPasskey();
+  else await focus();
 }
 </script>
 

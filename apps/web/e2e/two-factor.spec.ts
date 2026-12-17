@@ -153,8 +153,8 @@ test.describe("two-factor login", () => {
 
     await logout(page);
     await submitCredentials(page, account);
-    // Only passkey and backup codes are offered: the passkey comes first.
-    await page.getByTestId("passkey-login").click();
+    // Only passkey and backup codes are offered: the passkey comes first
+    // and starts without a click.
     await expect(page.getByTestId("main-view")).toBeVisible();
     const { credentials } = await cdp.send("WebAuthn.getCredentials", {
       authenticatorId,
