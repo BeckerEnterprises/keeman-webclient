@@ -45,7 +45,13 @@ const current = computed<SshAccess>(() => {
   const value = ssh.value;
   return value !== null && value !== "invalid"
     ? value
-    : { host: "", port: SSH_DEFAULT_PORT, path: "", hostKeys: [] };
+    : {
+        host: "",
+        port: SSH_DEFAULT_PORT,
+        path: "",
+        hostKeys: [],
+        privateKey: "",
+      };
 });
 const portText = ref(String(current.value.port));
 

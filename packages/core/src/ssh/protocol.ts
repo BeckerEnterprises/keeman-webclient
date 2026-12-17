@@ -1,7 +1,8 @@
 /**
  * Messages between the page and the SSH worker, which runs the SSH core
  * (WebAssembly). The worker never sees the access token; it gets the
- * password only when it asks after the host key check.
+ * private key and the password only when it asks after the host key check.
+ * A worker either runs one session or makes or checks one key.
  */
 
 export interface SshStartOptions {
@@ -12,7 +13,26 @@ export interface SshStartOptions {
   command: string;
   /** Empty: all the SSH core accepts. */
   hostKeyAlgorithms: string[];
+  /** Try the entry's private key first. */
+  useKey: boolean;
 }
+
+/** A key made or checked by the SSH core. */
+export type SshKeyResult =
+  | {
+      ok: true;
+      /** OpenSSH format, unencrypted. */
+      privateKey: string;
+      /** For `authorized_keys`. */
+      line: string;
+      type: string;
+      fingerprint: string;
+    }
+  | {
+      ok: false;
+      /** `failed`: the SSH core could not be loaded. */
+      error: "invalid" | "passphrase" | "unsupported" | "failed";
+    };
 
 /** Page → worker. */
 export type ToSshWorker =
@@ -22,11 +42,16 @@ export type ToSshWorker =
   | { type: "input"; bytes: Uint8Array }
   | { type: "resize"; cols: number; rows: number }
   | { type: "close" }
-  | { type: "answer"; id: number; value: unknown };
+  | { type: "answer"; id: number; value: unknown }
+  | { type: "generateKey"; comment: string }
+  | { type: "inspectKey"; text: string; passphrase: string; comment: string };
 
 export type SshQuestion =
   | { kind: "hostKey"; keyType: string; wire: Uint8Array }
   | { kind: "password" }
+  | { kind: "privateKey" }
+  /** `retry`: the one given before did not fit. */
+  | { kind: "passphrase"; retry: boolean }
   | {
       kind: "interactive";
       name: string;
@@ -52,6 +77,7 @@ export type FromSshWorker =
   | { type: "output"; bytes: Uint8Array }
   | { type: "ready" }
   | { type: "end"; kind: SshCoreEnd; detail: string }
+  | { type: "key"; result: SshKeyResult }
   /** The SSH core could not be loaded. */
   | { type: "failed" };
 
@@ -77,6 +103,9 @@ function question(value: unknown): SshQuestion | undefined {
   const q = record(value);
   if (!q) return undefined;
   if (q.kind === "password") return { kind: "password" };
+  if (q.kind === "privateKey") return { kind: "privateKey" };
+  if (q.kind === "passphrase" && typeof q.retry === "boolean")
+    return { kind: "passphrase", retry: q.retry };
   if (
     q.kind === "hostKey" &&
     typeof q.keyType === "string" &&
@@ -98,6 +127,32 @@ function question(value: unknown): SshQuestion | undefined {
       instruction: q.instruction,
       questions: q.questions,
       echos: q.echos,
+    };
+  return undefined;
+}
+
+const KEY_ERRORS = ["invalid", "passphrase", "unsupported", "failed"] as const;
+
+function keyResult(value: unknown): SshKeyResult | undefined {
+  const r = record(value);
+  if (!r) return undefined;
+  if (r.ok === false)
+    return KEY_ERRORS.includes(r.error as (typeof KEY_ERRORS)[number])
+      ? { ok: false, error: r.error as (typeof KEY_ERRORS)[number] }
+      : undefined;
+  if (
+    r.ok === true &&
+    typeof r.privateKey === "string" &&
+    typeof r.line === "string" &&
+    typeof r.type === "string" &&
+    typeof r.fingerprint === "string"
+  )
+    return {
+      ok: true,
+      privateKey: r.privateKey,
+      line: r.line,
+      type: r.type,
+      fingerprint: r.fingerprint,
     };
   return undefined;
 }
@@ -125,6 +180,10 @@ export function parseFromSshWorker(value: unknown): FromSshWorker | undefined {
     case "ready":
     case "failed":
       return { type: m.type };
+    case "key": {
+      const result = keyResult(m.result);
+      return result ? { type: "key", result } : undefined;
+    }
     case "end":
       return CORE_ENDS.includes(m.kind as SshCoreEnd) &&
         typeof m.detail === "string"

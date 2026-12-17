@@ -450,6 +450,7 @@ const en: typeof de = {
     reconnect: "Connect again",
     connecting: "Connecting to {target} …",
     password: "Password",
+    passphrase: "Passphrase of the key",
     phase: {
       connecting: "connecting",
       verifying: "checking the host",

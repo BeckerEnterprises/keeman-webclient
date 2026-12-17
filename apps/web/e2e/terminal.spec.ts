@@ -40,7 +40,13 @@ async function accountWithServer(hostKeys: string[] = []) {
       title: "web01",
       username: SSH_USER,
       password: SSH_PASSWORD,
-      ssh: { host: "127.0.0.1", port: server.port, path: "/var/www", hostKeys },
+      ssh: {
+        host: "127.0.0.1",
+        port: server.port,
+        path: "/var/www",
+        hostKeys,
+        privateKey: "",
+      },
     },
   );
   return { account, entryId };

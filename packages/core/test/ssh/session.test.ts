@@ -45,6 +45,7 @@ function setup(
       port: 2222,
       path: "",
       hostKeys: [],
+      privateKey: "",
       ...access,
     },
     username: "deploy",
@@ -56,6 +57,7 @@ function setup(
     trustHostKey,
     onPhase: (phase, end) => phases.push([phase, end]),
     passwordLabel: "Passwort",
+    passphraseLabel: "Passphrase",
     ...overrides,
   });
   const connect = async () => {
@@ -105,6 +107,7 @@ describe("SSH session", () => {
           rows: 40,
           command: `cd -- /var/www; exec "$SHELL" -l`,
           hostKeyAlgorithms: [],
+          useKey: false,
         },
       },
     ]);
@@ -269,6 +272,73 @@ describe("SSH session", () => {
     ]);
     expect(s.text()).toBe("Passwort: \r\n");
     expect(s.phases.map(([p]) => p)).toEqual(["connecting", "login"]);
+  });
+
+  it("gives the private key, its passphrase from the password, then asks", async () => {
+    const s = setup({ privateKey: "KEY TEXT" });
+    await s.connect();
+    expect(s.worker.of("start")[0]).toMatchObject({
+      options: { useKey: true },
+    });
+    s.worker.emit({ type: "ask", id: 1, question: { kind: "privateKey" } });
+    s.worker.emit({
+      type: "ask",
+      id: 2,
+      question: { kind: "passphrase", retry: false },
+    });
+    await flush();
+    s.worker.emit({
+      type: "ask",
+      id: 3,
+      question: { kind: "passphrase", retry: true },
+    });
+    await flush();
+    expect(s.text()).toBe("Passphrase: ");
+    s.session.input("Seepferdchen\r");
+    await flush();
+    // The stored password is still there for the password login.
+    s.worker.emit({ type: "ask", id: 4, question: { kind: "password" } });
+    await flush();
+    expect(s.answers().map((a) => a.value)).toEqual([
+      "KEY TEXT",
+      "Seepferdchen 7!",
+      "Seepferdchen",
+      "Seepferdchen 7!",
+    ]);
+    expect(s.phases.map(([p]) => p)).toEqual(["connecting", "login"]);
+  });
+
+  it("asks for the passphrase at once without a password", async () => {
+    const s = setup({ privateKey: "KEY TEXT" }, { password: "" });
+    await s.connect();
+    s.worker.emit({
+      type: "ask",
+      id: 1,
+      question: { kind: "passphrase", retry: false },
+    });
+    await flush();
+    s.session.input("");
+    await flush();
+    expect(s.answers()).toEqual([{ type: "answer", id: 1, value: null }]);
+    expect(s.text()).toBe("Passphrase: ^C\r\n");
+  });
+
+  it("installs a key with the fixed command and without the private key", async () => {
+    const line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA keeman";
+    const s = setup(
+      { privateKey: "KEY TEXT", path: "/var/www" },
+      { install: line },
+    );
+    await s.connect();
+    const start = s.worker.of("start")[0] as {
+      options: { command: string; useKey: boolean };
+    };
+    expect(start.options.useKey).toBe(false);
+    expect(start.options.command).toContain(`grep -qxF -- '${line}'`);
+    expect(start.options.command).not.toContain("/var/www");
+    s.worker.emit({ type: "ask", id: 1, question: { kind: "privateKey" } });
+    await flush();
+    expect(s.answers()).toEqual([{ type: "answer", id: 1, value: null }]);
   });
 
   it("asks in the terminal when the entry has no password and cancels on Ctrl+C", async () => {

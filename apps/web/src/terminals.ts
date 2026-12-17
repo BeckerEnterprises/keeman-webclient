@@ -214,6 +214,7 @@ export async function openTerminal(
         else if (end.reason !== "closed") terminal.write(endLine(end));
       },
       passwordLabel: t("terminal.password"),
+      passphraseLabel: t("terminal.passphrase"),
     });
     password = "";
     entry.session = session;

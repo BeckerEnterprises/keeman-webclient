@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   applyEntryEdit,
@@ -9,7 +13,9 @@ import {
   type Entry,
   type SaveContext,
 } from "../../src/model/entry";
+import { testKey } from "../ssh-keys";
 import {
+  authorizedKeysInstallCommand,
   hostKeysOfText,
   normalizeSsh,
   parseSsh,
@@ -51,6 +57,7 @@ function access(more: Partial<SshAccess> = {}): SshAccess {
     port: 22,
     path: "",
     hostKeys: [],
+    privateKey: "",
     ...more,
   };
 }
@@ -64,6 +71,7 @@ describe("parseSsh", () => {
       port: 22,
       path: "",
       hostKeys: [],
+      privateKey: "",
     });
     expect(
       parseSsh({
@@ -78,6 +86,7 @@ describe("parseSsh", () => {
       port: 2222,
       path: "~/app",
       hostKeys: [KEY_A],
+      privateKey: "",
     });
     expect(parseSsh({ host: "bücher.example" })).not.toBe("invalid");
   });
@@ -218,7 +227,13 @@ describe("saving an entry", () => {
       ssh: { host: "web01" },
     };
     const cleared = draftOf(ok(base));
-    cleared.ssh = { host: "", port: 22, path: "", hostKeys: [] };
+    cleared.ssh = {
+      host: "",
+      port: 22,
+      path: "",
+      hostKeys: [],
+      privateKey: "",
+    };
     expect(applyEntryEdit(base, cleared, context())?.ssh).toBeNull();
     const untouched = draftOf(ok(base));
     expect(applyEntryEdit(base, untouched, context())).toBeUndefined();
@@ -234,6 +249,88 @@ describe("saving an entry", () => {
       path: "",
       hostKeys: [],
     });
+  });
+});
+
+describe("private keys", () => {
+  const key = testKey("ed25519", { comment: "test" }).privateKey.trim();
+
+  it("reads a valid key and refuses an access with an invalid one", () => {
+    expect(parseSsh({ host: "web01", privateKey: key })).toMatchObject({
+      privateKey: key,
+    });
+    expect(parseSsh({ host: "web01", privateKey: "nonsense" })).toBe("invalid");
+    expect(parseSsh({ host: "web01", privateKey: 5 })).toBe("invalid");
+  });
+
+  it("checks the key when saving and keeps it without a host", () => {
+    expect(sshProblems(access({ privateKey: "nonsense" }))).toEqual([
+      "ssh_key_invalid",
+    ]);
+    expect(sshProblems(access({ privateKey: `\n${key}\n` }))).toEqual([]);
+    // A key alone is no empty access: the host is missing.
+    const keyOnly = access({ host: "", privateKey: key });
+    expect(normalizeSsh(keyOnly)).not.toBeNull();
+    expect(sshProblems(keyOnly)).toEqual(["ssh_host_missing"]);
+    expect(normalizeSsh(access({ privateKey: ` ${key}` }))).toMatchObject({
+      privateKey: key.trim(),
+    });
+  });
+
+  it("stores the key, removes it when cleared and keeps it for a new host", () => {
+    const base = {
+      schema: 1,
+      seq: 1,
+      parentId: GROUP,
+      ssh: { host: "web01", port: 22, path: "", hostKeys: [KEY_A] },
+    };
+    const draft = draftOf(ok(base));
+    draft.ssh = access({ host: "web01", hostKeys: [KEY_A], privateKey: key });
+    const withKey = applyEntryEdit(base, draft, context());
+    expect(withKey?.ssh).toMatchObject({ privateKey: key, hostKeys: [KEY_A] });
+    if (!withKey) return;
+    const moved = draftOf(ok(withKey));
+    moved.ssh = access({ host: "web02", hostKeys: [KEY_A], privateKey: key });
+    expect(applyEntryEdit(withKey, moved, context())?.ssh).toMatchObject({
+      host: "web02",
+      hostKeys: [],
+      privateKey: key,
+    });
+    const cleared = draftOf(ok(withKey));
+    cleared.ssh = access({ host: "web01", hostKeys: [KEY_A] });
+    expect(applyEntryEdit(withKey, cleared, context())?.ssh).not.toHaveProperty(
+      "privateKey",
+    );
+  });
+});
+
+describe("authorizedKeysInstallCommand", () => {
+  const line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA it's me";
+
+  function run(home: string): void {
+    execFileSync("sh", ["-c", authorizedKeysInstallCommand(line)], {
+      env: { HOME: home, PATH: process.env.PATH ?? "/usr/bin:/bin" },
+    });
+  }
+
+  it("adds the line once, with a missing line end fixed and tight modes", () => {
+    const home = mkdtempSync(join(tmpdir(), "keeman-ssh-"));
+    run(home);
+    const file = join(home, ".ssh", "authorized_keys");
+    expect(readFileSync(file, "utf8")).toBe(`${line}\n`);
+    expect(statSync(join(home, ".ssh")).mode & 0o777).toBe(0o700);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    run(home);
+    expect(readFileSync(file, "utf8")).toBe(`${line}\n`);
+    writeFileSync(file, "ssh-rsa AAAA other");
+    run(home);
+    expect(readFileSync(file, "utf8")).toBe(`ssh-rsa AAAA other\n${line}\n`);
+  });
+
+  it("quotes the line for the shell", () => {
+    expect(authorizedKeysInstallCommand(line)).toContain(
+      `'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA it'\\''s me'`,
+    );
   });
 });
 

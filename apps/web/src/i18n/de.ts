@@ -458,6 +458,7 @@ export default {
     reconnect: "Erneut verbinden",
     connecting: "Verbinde mit {target} …",
     password: "Passwort",
+    passphrase: "Passphrase des Schlüssels",
     phase: {
       connecting: "verbindet",
       verifying: "prüft den Host",

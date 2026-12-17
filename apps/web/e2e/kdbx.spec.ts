@@ -229,6 +229,7 @@ test.describe("KDBX", () => {
       port: 2222,
       path: "/var/www",
       hostKeys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA"],
+      privateKey: "",
     };
     const writer = await nodeDevice(account);
     const sampleId = vaultNamed(writer, "KeeMan Sample").id;

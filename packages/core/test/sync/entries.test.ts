@@ -232,7 +232,13 @@ describe("search", () => {
         draft({ title: "Alt Mail" }),
         draft({
           title: "Server",
-          ssh: { host: "web01.example.org", port: 22, path: "", hostKeys: [] },
+          ssh: {
+            host: "web01.example.org",
+            port: 22,
+            path: "",
+            hostKeys: [],
+            privateKey: "",
+          },
         }),
       ],
     );

@@ -1,10 +1,12 @@
 /**
- * SSH access of an entry: host, port, directory and the host keys the user
- * trusted. Login name and password are those of the entry. Also the `ssh`
- * command to copy and the `ssh://` URI of KDBX files.
+ * SSH access of an entry: host, port, directory, the host keys the user
+ * trusted and the entry's own private key. Login name and password are
+ * those of the entry. Also the `ssh` command to copy, the command that
+ * installs the public key and the `ssh://` URI of KDBX files.
  */
 import { isJsonObject, type JsonObject } from "../crypto/bytes";
 import { clone, own, setOwn } from "./json";
+import { normalizePrivateKey, sshKeyInfo } from "./ssh-key";
 
 export interface SshAccess {
   host: string;
@@ -13,6 +15,8 @@ export interface SshAccess {
   path: string;
   /** OpenSSH public keys (`<type> <base64>`) without comment. */
   hostKeys: string[];
+  /** Private key in OpenSSH format; `""`: none. */
+  privateKey: string;
 }
 
 /** A stored value that breaks the rules: kept, but not usable. */
@@ -22,7 +26,8 @@ export type SshProblemKind =
   | "ssh_host_missing"
   | "ssh_host_invalid"
   | "ssh_port_invalid"
-  | "ssh_path_invalid";
+  | "ssh_path_invalid"
+  | "ssh_key_invalid";
 
 export const SSH_DEFAULT_PORT = 22;
 export const MAX_HOST_KEYS = 8;
@@ -75,6 +80,7 @@ export function parseSsh(value: unknown): SshValue {
   const port = own(value, "port") ?? SSH_DEFAULT_PORT;
   const path = own(value, "path") ?? "";
   const hostKeys = own(value, "hostKeys") ?? [];
+  const privateKey = own(value, "privateKey") ?? "";
   if (
     typeof host !== "string" ||
     !isSshHost(host) ||
@@ -86,10 +92,18 @@ export function parseSsh(value: unknown): SshValue {
     hostKeys.length > MAX_HOST_KEYS ||
     !(hostKeys as unknown[]).every(
       (key) => typeof key === "string" && isHostKey(key),
-    )
+    ) ||
+    typeof privateKey !== "string" ||
+    (privateKey !== "" && !sshKeyInfo(privateKey))
   )
     return "invalid";
-  return { host, port, path, hostKeys: [...(hostKeys as string[])] };
+  return {
+    host,
+    port,
+    path,
+    hostKeys: [...(hostKeys as string[])],
+    privateKey,
+  };
 }
 
 /**
@@ -100,9 +114,15 @@ export function parseSsh(value: unknown): SshValue {
 export function normalizeSsh(draft: SshValue): SshValue {
   if (draft === null || draft === "invalid") return draft;
   const host = draft.host.trim();
-  if (host === "" && draft.port === SSH_DEFAULT_PORT && draft.path === "")
+  const privateKey = normalizePrivateKey(draft.privateKey);
+  if (
+    host === "" &&
+    draft.port === SSH_DEFAULT_PORT &&
+    draft.path === "" &&
+    privateKey === ""
+  )
     return null;
-  return { ...draft, host, hostKeys: [...draft.hostKeys] };
+  return { ...draft, host, hostKeys: [...draft.hostKeys], privateKey };
 }
 
 /** Save rules for a new or changed access. */
@@ -114,6 +134,8 @@ export function sshProblems(draft: SshValue): SshProblemKind[] {
   else if (!isSshHost(value.host)) problems.push("ssh_host_invalid");
   if (!isSshPort(value.port)) problems.push("ssh_port_invalid");
   if (!isSshPath(value.path)) problems.push("ssh_path_invalid");
+  if (value.privateKey !== "" && !sshKeyInfo(value.privateKey))
+    problems.push("ssh_key_invalid");
   return problems;
 }
 
@@ -125,7 +147,8 @@ export function sameSsh(a: SshValue, b: SshValue): boolean {
     a.port === b.port &&
     a.path === b.path &&
     a.hostKeys.length === b.hostKeys.length &&
-    a.hostKeys.every((key, i) => key === b.hostKeys[i])
+    a.hostKeys.every((key, i) => key === b.hostKeys[i]) &&
+    a.privateKey === b.privateKey
   );
 }
 
@@ -155,6 +178,9 @@ export function storedSsh(
     "hostKeys",
     next.hostKeys.filter((key) => !oldKeys.includes(key)),
   );
+  // The key belongs to the entry, not to the host: it stays with it.
+  if (next.privateKey === "") Reflect.deleteProperty(result, "privateKey");
+  else setOwn(result, "privateKey", next.privateKey);
   return result;
 }
 
@@ -177,6 +203,22 @@ export function sshRemoteCommand(access: SshAccess): string {
   return access.path === "" || access.path === "~"
     ? ""
     : `cd -- ${remoteDirectory(access.path)}; exec "$SHELL" -l`;
+}
+
+/**
+ * Installs a public key on the host like `ssh-copy-id`: `~/.ssh` and
+ * `authorized_keys` with mode 700/600, a missing final line end added, the
+ * line appended only if it is not there yet. Needs a POSIX shell.
+ */
+export function authorizedKeysInstallCommand(line: string): string {
+  const quoted = `'${line.replaceAll("'", `'\\''`)}'`;
+  const file = "~/.ssh/authorized_keys";
+  return [
+    "umask 077",
+    `mkdir -p ~/.ssh && touch ${file}`,
+    `{ [ ! -s ${file} ] || [ -z "$(tail -c 1 ${file})" ] || echo >> ${file}; }`,
+    `{ grep -qxF -- ${quoted} ${file} || printf '%s\\n' ${quoted} >> ${file}; }`,
+  ].join(" && ");
 }
 
 /** The command line to copy, for a POSIX shell. */

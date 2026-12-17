@@ -64,6 +64,7 @@ export {
   type EntryDraft,
 } from "./model/entry";
 export {
+  authorizedKeysInstallCommand,
   parseSshPaste,
   SSH_DEFAULT_PORT,
   sshCommand,
@@ -80,9 +81,18 @@ export {
   type HostKey,
   type PastedHostKeys,
 } from "./ssh/hostkeys";
+export {
+  authorizedKeyLine,
+  MAX_PRIVATE_KEY,
+  normalizePrivateKey,
+  sshKeyInfo,
+  type SshKeyInfo,
+} from "./model/ssh-key";
+export { generateSshKey, inspectSshKey } from "./ssh/keys";
 export type {
   FromSshWorker,
   SshCoreEnd,
+  SshKeyResult,
   SshQuestion,
   SshStartOptions,
   ToSshWorker,

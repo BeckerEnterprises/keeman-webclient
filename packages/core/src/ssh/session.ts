@@ -4,12 +4,19 @@
  * and the dialogs.
  *
  * Rules: nothing is sent for the login before the host key is trusted; a
- * changed key ends the session; the stored password is used at most once,
- * every further question is asked in the terminal.
+ * changed key ends the session; the entry's private key comes first, its
+ * passphrase is first the entry's password; the stored password is used at
+ * most once for the login, every further question is asked in the terminal.
+ * Installing the public key logs in without the private key and runs a
+ * fixed command.
  */
 import type { WorkerLike } from "../crypto/argon2-worker";
 import { utf8Decode, utf8Encode } from "../crypto/bytes";
-import { sshRemoteCommand, type SshAccess } from "../model/ssh";
+import {
+  authorizedKeysInstallCommand,
+  sshRemoteCommand,
+  type SshAccess,
+} from "../model/ssh";
 import {
   hostKeyAlgorithms,
   hostKeyFingerprint,
@@ -85,6 +92,13 @@ export interface SshSessionOptions {
   onPhase(phase: SshPhase, end?: SshEnd): void;
   /** Label of the password question in the terminal. */
   passwordLabel: string;
+  /** Label of the question for the private key's passphrase. */
+  passphraseLabel: string;
+  /**
+   * Install this `authorized_keys` line instead of opening a shell: login
+   * without the private key, then the fixed install command.
+   */
+  install?: string;
 }
 
 /** Reads one line typed into the terminal, with or without echo. */
@@ -199,14 +213,19 @@ export class SshSession {
       host,
       port: options.access.port,
       onConnected: () => {
+        const install = options.install;
         this.#post({
           type: "start",
           options: {
             user: options.username,
             cols: this.#size.cols,
             rows: this.#size.rows,
-            command: sshRemoteCommand(options.access),
+            command:
+              install === undefined
+                ? sshRemoteCommand(options.access)
+                : authorizedKeysInstallCommand(install),
             hostKeyAlgorithms: hostKeyAlgorithms(options.access.hostKeys),
+            useKey: install === undefined && options.access.privateKey !== "",
           },
         });
         this.#started = true;
@@ -319,6 +338,16 @@ export class SshSession {
       } else if (question.kind === "password") {
         this.#setPhase("login");
         value = await this.#passwordAnswer();
+      } else if (question.kind === "privateKey") {
+        this.#setPhase("login");
+        // Only for a login with the key; never while installing it.
+        value =
+          this.#options.install === undefined
+            ? this.#options.access.privateKey
+            : null;
+      } else if (question.kind === "passphrase") {
+        this.#setPhase("login");
+        value = await this.#passphrase(question.retry);
       } else {
         this.#setPhase("login");
         value = await this.#interactive(question);
@@ -371,6 +400,12 @@ export class SshSession {
     if (this.#passwordUsed || this.#password === "") return undefined;
     this.#passwordUsed = true;
     return this.#password;
+  }
+
+  /** First the entry's password (as in KeePassXC), then the terminal. */
+  async #passphrase(retry: boolean): Promise<string | null> {
+    if (!retry && this.#password !== "") return this.#password;
+    return this.#readLine(`${this.#options.passphraseLabel}: `, false);
   }
 
   async #passwordAnswer(): Promise<string | null> {
