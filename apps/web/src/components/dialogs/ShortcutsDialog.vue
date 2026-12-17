@@ -13,7 +13,12 @@ function keys(combo: Combo): string {
     combo.key.length === 1
       ? combo.key.toUpperCase()
       : t(`shortcuts.keys.${combo.key}`, combo.key);
-  return [combo.ctrl ? "Ctrl" : "", combo.shift ? "Shift" : "", key]
+  return [
+    combo.ctrl ? "Ctrl" : "",
+    combo.alt ? "Alt" : "",
+    combo.shift ? "Shift" : "",
+    key,
+  ]
     .filter(Boolean)
     .join("+");
 }

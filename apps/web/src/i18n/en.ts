@@ -299,6 +299,7 @@ const en: typeof de = {
     includeTrash: "Include recycle bin",
     newEntry: "New entry",
     newGroup: "New group",
+    newSection: "New section",
     subgroups: "Entries of subgroups",
     detailBottom: "Show details below",
     detailRight: "Show details on the right",
@@ -331,6 +332,8 @@ const en: typeof de = {
     results: "Search results",
     icon: "Icon",
     columns: {
+      position: "No.",
+      positionLong: "Number in the group's order",
       totp: "TOTP",
       title: "Title",
       username: "User name",
@@ -340,6 +343,22 @@ const en: typeof de = {
     },
     empty: "No entries in this group.",
     noResults: "Nothing found.",
+    sortToMove: "Sort by No. to move entries.",
+    section: {
+      new: "New section",
+      name: "Name",
+      nameHint: "Without a name only a line shows.",
+      unnamed: "Section without a name",
+      menu: "Section",
+      rename: "Rename",
+      up: "Move up",
+      down: "Move down",
+      dissolve: "Dissolve section",
+      dissolveTop:
+        "“{name}” is dissolved. Its entries stay in the group and go to the end of the entries without a section.",
+      dissolveInto:
+        "“{name}” is dissolved. Its entries stay in the group and go to the end of “{above}”.",
+    },
   },
   entry: {
     detail: "Details",
@@ -776,6 +795,8 @@ const en: typeof de = {
     copyUrl: "Copy URL",
     openUrl: "Open URL",
     copyTotp: "Copy TOTP code",
+    moveUp: "Entry or section up",
+    moveDown: "Entry or section down",
     lock: "Lock",
     help: "This overview",
     keys: {
@@ -785,6 +806,8 @@ const en: typeof de = {
       Escape: "Esc",
       F2: "F2",
       F6: "F6",
+      ArrowUp: "↑",
+      ArrowDown: "↓",
     },
   },
   clipboard: {

@@ -12,6 +12,7 @@ export interface Combo {
   key: string;
   ctrl?: boolean;
   shift?: boolean;
+  alt?: boolean;
 }
 
 export interface Shortcut {
@@ -54,7 +55,8 @@ export function isTyping(target: EventTarget | null): boolean {
 
 function matches(combo: Combo, event: KeyboardEvent): boolean {
   const ctrl = event.ctrlKey || event.metaKey;
-  if (Boolean(combo.ctrl) !== ctrl || event.altKey) return false;
+  if (Boolean(combo.ctrl) !== ctrl || Boolean(combo.alt) !== event.altKey)
+    return false;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (key !== combo.key) return false;
   // "?" and "/" need Shift on some layouts; letters compare it.

@@ -2,21 +2,27 @@
 /**
  * Entries of the selected group or of a search: ARIA grid, only
  * visible rows rendered, sortable columns, multiple selection with mouse and
- * keyboard, drag into the tree. Vault content is text only.
+ * keyboard, drag into the tree. In the list of one group the sections show
+ * as headings, and in the manual order ("No.") entries move by drag and
+ * drop and Alt+arrows. Vault content is text only.
  */
-import type { EntrySummary, VaultView } from "@keeman/core";
+import type { EntrySummary, MoveTarget, VaultView } from "@keeman/core";
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { endDrag, startDrag } from "../../dnd";
+import { dragged, endDrag, startDrag, type DragPayload } from "../../dnd";
 import { formatDate } from "../../format";
 import { currentLocale } from "../../i18n";
 import { customIconSrc } from "../../custom-icons";
 import { useBrowseStore } from "../../stores/browse";
+import { useToastStore } from "../../stores/toast";
 import type { ViewLayout } from "../../storage";
 import { useActions } from "../../views/main/actions";
 import { useSessionStore } from "../../stores/session";
 import { useVaultsStore } from "../../stores/vaults";
 import AppIcon from "../ui/AppIcon";
+import ContextMenu from "../ui/ContextMenu.vue";
+import type { MenuItem } from "../ui/menu";
+import type { ListGroup } from "./list-group";
 import TotpCell from "./TotpCell.vue";
 import VirtualList from "./VirtualList.vue";
 
@@ -26,30 +32,50 @@ const props = defineProps<{
   searching: boolean;
   /** Group names of the path, for search results. */
   pathOf: (entry: EntrySummary) => string;
+  /** Set when the list shows exactly one group. */
+  group?: ListGroup;
 }>();
 const { t } = useI18n();
 const browse = useBrowseStore();
 const actions = useActions();
 const session = useSessionStore();
 const vaults = useVaultsStore();
+const toasts = useToastStore();
 const vaultById = computed(
   () => new Map<string, VaultView>(vaults.vaults.map((v) => [v.id, v])),
 );
 const list = ref<{ scrollToIndex(index: number): void }>();
 const grid = ref<HTMLElement>();
-const focusId = ref<string>();
+/** Key of the focused row: an entry ID or `section:<id>`. */
+const focusKey = ref<string>();
+
+type Row =
+  | { kind: "entry"; key: string; entry: EntrySummary }
+  | {
+      kind: "section";
+      key: string;
+      id: string;
+      name: string;
+      /** The part above: the previous section, `null` for none. */
+      above: string | null;
+    };
 
 const columns: ViewLayout["sort"][] = ["title", "username", "url", "modified"];
 
+/** Entries in the chosen order; "No." keeps the order given. */
 const sorted = computed(() => {
   const { sort, dir } = browse.layout;
+  const factor = dir === "asc" ? 1 : -1;
+  if (sort === "position") {
+    const list = [...props.entries];
+    return dir === "asc" ? list : list.reverse();
+  }
   const collator = new Intl.Collator(currentLocale(), {
     numeric: true,
     sensitivity: "base",
   });
   const value = (entry: EntrySummary): string =>
     sort === "modified" ? (entry.modified ?? "") : entry[sort];
-  const factor = dir === "asc" ? 1 : -1;
   return [...props.entries].sort(
     (a, b) =>
       factor *
@@ -61,6 +87,43 @@ const sorted = computed(() => {
   );
 });
 
+/** Entries without a section, then each section's heading and entries. */
+const rows = computed<Row[]>(() => {
+  const entryRow = (entry: EntrySummary): Row => ({
+    kind: "entry",
+    key: entry.id,
+    entry,
+  });
+  const sections = props.group?.sections ?? [];
+  if (sections.length === 0) return sorted.value.map(entryRow);
+  const known = new Set(sections.map((s) => s.id));
+  const of = (entry: EntrySummary) =>
+    entry.section !== undefined && known.has(entry.section)
+      ? entry.section
+      : undefined;
+  const result: Row[] = sorted.value
+    .filter((e) => of(e) === undefined)
+    .map(entryRow);
+  sections.forEach((section, i) => {
+    result.push({
+      kind: "section",
+      key: `section:${section.id}`,
+      id: section.id,
+      name: section.name,
+      above: sections[i - 1]?.id ?? null,
+    });
+    result.push(
+      ...sorted.value.filter((e) => of(e) === section.id).map(entryRow),
+    );
+  });
+  return result;
+});
+
+/** Entries in the order shown, for ranges and "select all". */
+const shown = computed(() =>
+  rows.value.flatMap((row) => (row.kind === "entry" ? [row.entry] : [])),
+);
+
 /** The TOTP column only when enabled and some entry has TOTP. */
 const withTotp = computed(
   () =>
@@ -69,15 +132,24 @@ const withTotp = computed(
 );
 const selected = computed(() => new Set(browse.selection));
 const activeIndex = computed(() => {
-  const id = focusId.value ?? props.activeId;
-  return sorted.value.findIndex((e) => e.id === id);
+  const key = focusKey.value ?? props.activeId;
+  return rows.value.findIndex((row) => row.key === key);
 });
-const tabId = computed(() => sorted.value[Math.max(0, activeIndex.value)]?.id);
+const tabKey = computed(() => rows.value[Math.max(0, activeIndex.value)]?.key);
+/** Entries and sections of the group can change. */
+const movable = computed(() => props.group?.writable === true);
+/** Entries move only in the manual order, ascending. */
+const reorderable = computed(
+  () =>
+    movable.value &&
+    browse.layout.sort === "position" &&
+    browse.layout.dir === "asc",
+);
 
 watch(
   () => props.activeId,
   (id) => {
-    if (id) focusId.value = id;
+    if (id) focusKey.value = id;
   },
   { immediate: true },
 );
@@ -105,38 +177,46 @@ function ariaSort(
   return browse.layout.dir === "asc" ? "ascending" : "descending";
 }
 
-function focusEntry(index: number, extend = false): void {
-  const entry =
-    sorted.value[Math.max(0, Math.min(sorted.value.length - 1, index))];
-  if (!entry) return;
-  focusId.value = entry.id;
+function focusElement(key: string): void {
+  void nextTick(() =>
+    grid.value
+      ?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`)
+      ?.focus(),
+  );
+}
+
+function focusRow(index: number, extend = false): void {
+  const row = rows.value[Math.max(0, Math.min(rows.value.length - 1, index))];
+  if (!row) return;
+  focusKey.value = row.key;
+  list.value?.scrollToIndex(rows.value.indexOf(row));
+  focusElement(row.key);
+  // A heading takes the focus, never the selection.
+  if (row.kind === "section") return;
+  const entry = row.entry;
   if (extend) {
-    const anchor = sorted.value.findIndex((e) => e.id === browse.anchor);
+    const order = shown.value;
+    const at = order.indexOf(entry);
+    const anchor = order.findIndex((e) => e.id === browse.anchor);
     const [from, to] =
-      anchor < 0
-        ? [index, index]
-        : [Math.min(anchor, index), Math.max(anchor, index)];
+      anchor < 0 ? [at, at] : [Math.min(anchor, at), Math.max(anchor, at)];
     browse.select(
-      sorted.value.slice(from, to + 1).map((e) => e.id),
+      order.slice(from, to + 1).map((e) => e.id),
       browse.anchor,
     );
   } else {
     browse.select([entry.id]);
     actions.openEntry(entry.vaultId, entry.id);
   }
-  list.value?.scrollToIndex(sorted.value.indexOf(entry));
-  void nextTick(() =>
-    grid.value
-      ?.querySelector<HTMLElement>(`[data-entry-id="${entry.id}"]`)
-      ?.focus(),
-  );
 }
 
 function onClick(event: MouseEvent, entry: EntrySummary): void {
-  focusId.value = entry.id;
-  const index = sorted.value.indexOf(entry);
+  focusKey.value = entry.id;
   if (event.shiftKey) {
-    focusEntry(index, true);
+    focusRow(
+      rows.value.findIndex((r) => r.key === entry.id),
+      true,
+    );
   } else if (event.ctrlKey || event.metaKey) {
     const set = new Set(browse.selection);
     if (set.has(entry.id)) set.delete(entry.id);
@@ -148,6 +228,46 @@ function onClick(event: MouseEvent, entry: EntrySummary): void {
   }
 }
 
+/** The focused row, if it is a heading. */
+function focusedSection(): Extract<Row, { kind: "section" }> | undefined {
+  const row = rows.value[activeIndex.value];
+  return row?.kind === "section" ? row : undefined;
+}
+
+/**
+ * Alt+arrow: a focused heading moves its section, otherwise the selected
+ * entries move one place.
+ */
+function moveBy(direction: -1 | 1): void {
+  const group = props.group;
+  const section = focusedSection();
+  if (group && section) {
+    if (!movable.value) return;
+    actions.moveSection(group.vaultId, group.groupId, section.id, direction);
+    focusElement(section.key);
+    return;
+  }
+  if (!group) return;
+  if (!reorderable.value) {
+    if (movable.value) toasts.show("list.sortToMove");
+    return;
+  }
+  const ids =
+    browse.selection.length > 0
+      ? browse.selection
+      : focusKey.value
+        ? [focusKey.value]
+        : [];
+  const entries = shown.value.filter((e) => ids.includes(e.id));
+  if (entries.length === 0 || entries.some((e) => !e.writable)) return;
+  actions.reorderEntries(
+    group.vaultId,
+    entries.map((e) => e.id),
+    direction,
+  );
+  if (focusKey.value) focusElement(focusKey.value);
+}
+
 function onKeydown(event: KeyboardEvent): void {
   const index = activeIndex.value;
   const page = Math.max(
@@ -155,28 +275,32 @@ function onKeydown(event: KeyboardEvent): void {
     Math.floor((grid.value?.clientHeight ?? 400) / 34) - 1,
   );
   const extend = event.shiftKey;
+  const section = focusedSection();
+  if (section && onSectionKey(event, section)) return;
   switch (event.key) {
     case "ArrowDown":
-      focusEntry(index + 1, extend);
+      if (event.altKey) return;
+      focusRow(index + 1, extend);
       break;
     case "ArrowUp":
-      focusEntry(index - 1, extend);
+      if (event.altKey) return;
+      focusRow(index - 1, extend);
       break;
     case "PageDown":
-      focusEntry(index + page, extend);
+      focusRow(index + page, extend);
       break;
     case "PageUp":
-      focusEntry(index - page, extend);
+      focusRow(index - page, extend);
       break;
     case "Home":
-      focusEntry(0, extend);
+      focusRow(0, extend);
       break;
     case "End":
-      focusEntry(sorted.value.length - 1, extend);
+      focusRow(rows.value.length - 1, extend);
       break;
     case " ": {
       if (!(event.ctrlKey || event.metaKey)) return;
-      const id = tabId.value;
+      const id = tabKey.value;
       if (!id) return;
       const set = new Set(browse.selection);
       if (set.has(id)) set.delete(id);
@@ -187,8 +311,8 @@ function onKeydown(event: KeyboardEvent): void {
     case "a":
       if (!(event.ctrlKey || event.metaKey)) return;
       browse.select(
-        sorted.value.map((e) => e.id),
-        tabId.value,
+        shown.value.map((e) => e.id),
+        tabKey.value,
       );
       break;
     default:
@@ -197,9 +321,116 @@ function onKeydown(event: KeyboardEvent): void {
   event.preventDefault();
 }
 
+// ------------------------------------------------------------ sections
+
+const menu = ref<{
+  section: Extract<Row, { kind: "section" }>;
+  x: number;
+  y: number;
+}>();
+
+const menuItems = computed<MenuItem[]>(() => {
+  const section = menu.value?.section;
+  if (!section) return [];
+  const all = props.group?.sections ?? [];
+  const at = all.findIndex((s) => s.id === section.id);
+  const disabled = !movable.value;
+  return [
+    {
+      key: "rename",
+      label: t("list.section.rename"),
+      ui: "edit",
+      disabled,
+    },
+    {
+      key: "up",
+      label: t("list.section.up"),
+      ui: "up",
+      disabled: disabled || at <= 0,
+    },
+    {
+      key: "down",
+      label: t("list.section.down"),
+      ui: "down",
+      disabled: disabled || at >= all.length - 1,
+    },
+    {
+      key: "dissolve",
+      label: t("list.section.dissolve"),
+      ui: "delete",
+      danger: true,
+      disabled,
+    },
+  ];
+});
+
+function openMenu(
+  section: Extract<Row, { kind: "section" }>,
+  x?: number,
+  y?: number,
+): void {
+  const box = grid.value
+    ?.querySelector(`[data-row-key="${CSS.escape(section.key)}"]`)
+    ?.getBoundingClientRect();
+  focusKey.value = section.key;
+  menu.value = {
+    section,
+    x: x ?? (box ? box.left + 24 : 0),
+    y: y ?? (box ? box.bottom : 0),
+  };
+}
+
+function onMenu(key: string): void {
+  const section = menu.value?.section;
+  menu.value = undefined;
+  const group = props.group;
+  if (!section || !group) return;
+  const { vaultId, groupId } = group;
+  if (key === "rename") actions.renameSection(vaultId, groupId, section.id);
+  else if (key === "up" || key === "down")
+    actions.moveSection(vaultId, groupId, section.id, key === "up" ? -1 : 1);
+  else if (key === "dissolve")
+    actions.dissolveSection(vaultId, groupId, section.id);
+}
+
+/** Keys on a heading; `true` if handled. Nothing acts on entries there. */
+function onSectionKey(
+  event: KeyboardEvent,
+  section: Extract<Row, { kind: "section" }>,
+): boolean {
+  const group = props.group;
+  const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+  if (
+    group &&
+    movable.value &&
+    plain &&
+    (event.key === "F2" || event.key === "Enter")
+  ) {
+    actions.renameSection(group.vaultId, group.groupId, section.id);
+  } else if (
+    event.key === "ContextMenu" ||
+    (event.key === "F10" && event.shiftKey)
+  ) {
+    openMenu(section);
+  } else if (
+    ["Delete", "Backspace", "Enter", "e", "b", "u", "t", " "].includes(
+      event.key,
+    ) &&
+    !event.altKey
+  ) {
+    // Shortcuts for entries do not act while a heading has the focus.
+  } else return false;
+  event.preventDefault();
+  return true;
+}
+
+// ------------------------------------------------------------ drag and drop
+
+const dropTarget = ref<{ key: string; position: "before" | "after" }>();
+
 function onDragStart(event: DragEvent, entry: EntrySummary): void {
   const ids = selected.value.has(entry.id) ? browse.selection : [entry.id];
-  const entries = sorted.value.filter((e) => ids.includes(e.id) && e.writable);
+  const entries = shown.value.filter((e) => ids.includes(e.id) && e.writable);
   if (entries.length === 0) {
     event.preventDefault();
     return;
@@ -212,10 +443,101 @@ function onDragStart(event: DragEvent, entry: EntrySummary): void {
   });
 }
 
+/**
+ * The first entry of `section` from row `from` on that is not dragged:
+ * moved entries are no neighbours of their own new place.
+ */
+function firstFree(
+  from: number,
+  section: string | null,
+  dragging: ReadonlySet<string>,
+): string | undefined {
+  for (let i = from; i < rows.value.length; i++) {
+    const row = rows.value[i];
+    if (!row || row.kind === "section") return undefined;
+    if ((row.entry.section ?? null) !== section) return undefined;
+    if (!dragging.has(row.entry.id)) return row.entry.id;
+  }
+  return undefined;
+}
+
+function dropAt(
+  event: DragEvent,
+  row: Row,
+  payload: DragPayload,
+): { position: "before" | "after"; target: MoveTarget } | undefined {
+  const group = props.group;
+  if (!group || payload.vaultId !== group.vaultId) return undefined;
+  if (payload.items.some((item) => item.kind !== "entry")) return undefined;
+  const element = event.currentTarget as HTMLElement;
+  const box = element.getBoundingClientRect();
+  const index = rows.value.indexOf(row);
+  const dragging = new Set(payload.items.map((i) => i.id));
+  const base = { vaultId: group.vaultId, groupId: group.groupId };
+  if (row.kind === "section") {
+    // Upper quarter: the end of the part above; else the section's start.
+    if (event.clientY - box.top < box.height / 4)
+      return {
+        position: "before",
+        target: { ...base, section: row.above },
+      };
+    return {
+      position: "after",
+      target: {
+        ...base,
+        section: row.id,
+        beforeEntry: firstFree(index + 1, row.id, dragging),
+      },
+    };
+  }
+  const section = row.entry.section ?? null;
+  const before = event.clientY - box.top < box.height / 2;
+  return {
+    position: before ? "before" : "after",
+    target: {
+      ...base,
+      section,
+      beforeEntry: firstFree(before ? index : index + 1, section, dragging),
+    },
+  };
+}
+
+function onDragOver(event: DragEvent, row: Row): void {
+  const payload = dragged(event);
+  if (!payload || !reorderable.value) return;
+  const drop = dropAt(event, row, payload);
+  if (
+    !drop ||
+    !vaults.engine().canMove(payload.vaultId, payload.items, drop.target).ok
+  ) {
+    dropTarget.value = undefined;
+    return;
+  }
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+  dropTarget.value = { key: row.key, position: drop.position };
+}
+
+function onDrop(event: DragEvent, row: Row): void {
+  const payload = dragged(event);
+  dropTarget.value = undefined;
+  if (!payload || !reorderable.value) return;
+  const drop = dropAt(event, row, payload);
+  if (!drop) return;
+  event.preventDefault();
+  endDrag();
+  actions.drop(payload, drop.target);
+}
+
+function onDragLeave(row: Row): void {
+  if (dropTarget.value?.key === row.key) dropTarget.value = undefined;
+}
+
 defineExpose({
   focus: () => {
-    focusEntry(Math.max(0, activeIndex.value));
+    focusRow(Math.max(0, activeIndex.value));
   },
+  moveBy,
 });
 </script>
 
@@ -225,7 +547,7 @@ defineExpose({
     class="entry-list"
     role="grid"
     :aria-label="searching ? t('list.results') : t('list.label')"
-    :aria-rowcount="sorted.length + 1"
+    :aria-rowcount="rows.length + 1"
     aria-multiselectable="true"
     data-test="entry-list"
     @keydown="onKeydown"
@@ -237,6 +559,26 @@ defineExpose({
         class="list-row list-header"
         :class="{ 'with-path': searching, 'with-totp': withTotp }"
       >
+        <span
+          role="columnheader"
+          class="col-position"
+          :aria-sort="ariaSort('position')"
+        >
+          <button
+            type="button"
+            class="link sort-button"
+            :title="t('list.columns.positionLong')"
+            data-test="sort-position"
+            @click="sortBy('position')"
+          >
+            {{ t("list.columns.position") }}
+            <AppIcon
+              v-if="browse.layout.sort === 'position'"
+              :ui="browse.layout.dir === 'asc' ? 'up' : 'down'"
+              :size="12"
+            />
+          </button>
+        </span>
         <span role="columnheader" class="col-icon"
           ><span class="sr-only">{{ t("list.icon") }}</span></span
         >
@@ -276,46 +618,112 @@ defineExpose({
     <VirtualList
       ref="list"
       class="list-body"
-      :items="sorted"
-      :item-key="(entry) => entry.id"
+      :items="rows"
+      :item-key="(row) => row.key"
       :active="activeIndex"
     >
-      <template #default="{ item, index }">
+      <template #default="{ item: row, index }">
         <div
+          v-if="row.kind === 'section'"
+          role="row"
+          class="list-row section-row"
+          :class="{
+            'drop-before':
+              dropTarget?.key === row.key && dropTarget.position === 'before',
+            'drop-after':
+              dropTarget?.key === row.key && dropTarget.position === 'after',
+          }"
+          :aria-rowindex="index + 2"
+          :tabindex="row.key === tabKey ? 0 : -1"
+          data-test="section-row"
+          :data-row-key="row.key"
+          :data-section-id="row.id"
+          @click="focusKey = row.key"
+          @focus="focusKey = row.key"
+          @contextmenu.prevent="openMenu(row, $event.clientX, $event.clientY)"
+          @dragover="onDragOver($event, row)"
+          @dragleave="onDragLeave(row)"
+          @drop="onDrop($event, row)"
+        >
+          <span role="gridcell" class="section-cell" aria-colspan="99">
+            <span class="section-name" data-test="section-name">{{
+              row.name
+            }}</span>
+            <span v-if="row.name === ''" class="sr-only">{{
+              t("list.section.unnamed")
+            }}</span>
+            <span class="section-line" aria-hidden="true"></span>
+            <button
+              v-if="movable"
+              type="button"
+              class="icon-button tiny section-menu"
+              tabindex="-1"
+              :aria-label="t('list.section.menu')"
+              data-test="section-menu"
+              @click.stop="openMenu(row)"
+            >
+              <AppIcon ui="menu" :size="14" />
+            </button>
+          </span>
+        </div>
+        <div
+          v-else
           role="row"
           class="list-row"
           :class="{
-            selected: selected.has(item.id),
-            active: item.id === activeId,
-            expired: item.expires !== null && item.expires <= now(),
+            selected: selected.has(row.entry.id),
+            active: row.entry.id === activeId,
+            expired: row.entry.expires !== null && row.entry.expires <= now(),
             'with-path': searching,
             'with-totp': withTotp,
+            'drop-before':
+              dropTarget?.key === row.key && dropTarget.position === 'before',
+            'drop-after':
+              dropTarget?.key === row.key && dropTarget.position === 'after',
           }"
           :aria-rowindex="index + 2"
-          :aria-selected="selected.has(item.id)"
-          :tabindex="item.id === tabId ? 0 : -1"
-          :draggable="item.writable"
+          :aria-selected="selected.has(row.entry.id)"
+          :tabindex="row.key === tabKey ? 0 : -1"
+          :draggable="row.entry.writable"
           data-test="entry-row"
-          :data-entry-id="item.id"
-          @click="onClick($event, item)"
-          @dblclick="actions.editEntry(item.vaultId, item.id)"
-          @focus="focusId = item.id"
-          @dragstart="onDragStart($event, item)"
+          :data-row-key="row.key"
+          :data-entry-id="row.entry.id"
+          @click="onClick($event, row.entry)"
+          @dblclick="actions.editEntry(row.entry.vaultId, row.entry.id)"
+          @focus="focusKey = row.key"
+          @dragstart="onDragStart($event, row.entry)"
           @dragend="endDrag()"
+          @dragover="onDragOver($event, row)"
+          @dragleave="onDragLeave(row)"
+          @drop="onDrop($event, row)"
         >
+          <span
+            role="gridcell"
+            class="col-position"
+            data-test="entry-position"
+            >{{ row.entry.position }}</span
+          >
           <span role="gridcell" class="col-icon"
             ><AppIcon
-              :name="item.icon"
+              :name="row.entry.icon"
               :src="
-                customIconSrc(vaultById.get(item.vaultId), item.customIcon)
+                customIconSrc(
+                  vaultById.get(row.entry.vaultId),
+                  row.entry.customIcon,
+                )
               "
           /></span>
           <span role="gridcell" class="col-title" data-test="entry-title">
-            {{ title(item) }}
-            <span v-if="item.problem === 'orphan'" class="tag text-warning">{{
-              t("tree.orphan")
-            }}</span>
-            <span v-if="item.rollback || item.readOnly" class="tag text-error">
+            {{ title(row.entry) }}
+            <span
+              v-if="row.entry.problem === 'orphan'"
+              class="tag text-warning"
+              >{{ t("tree.orphan") }}</span
+            >
+            <span
+              v-if="row.entry.rollback || row.entry.readOnly"
+              class="tag text-error"
+            >
               <AppIcon ui="warning" :size="12" />
             </span>
           </span>
@@ -323,33 +731,38 @@ defineExpose({
             role="gridcell"
             class="col-username"
             data-test="entry-username"
-            >{{ item.username }}</span
+            >{{ row.entry.username }}</span
           >
           <span role="gridcell" class="col-url" data-test="entry-url">{{
-            item.url
+            row.entry.url
           }}</span>
           <span v-if="withTotp" role="gridcell" class="col-totp">
             <TotpCell
-              v-if="item.totp !== 'none'"
-              :vault-id="item.vaultId"
-              :entry-id="item.id"
+              v-if="row.entry.totp !== 'none'"
+              :vault-id="row.entry.vaultId"
+              :entry-id="row.entry.id"
             />
           </span>
           <span role="gridcell" class="col-modified">{{
-            formatDate(item.modified)
+            formatDate(row.entry.modified)
           }}</span>
           <span v-if="searching" role="gridcell" class="col-path">{{
-            pathOf(item)
+            pathOf(row.entry)
           }}</span>
         </div>
       </template>
     </VirtualList>
-    <p
-      v-if="sorted.length === 0"
-      class="muted list-empty"
-      data-test="list-empty"
-    >
+    <p v-if="rows.length === 0" class="muted list-empty" data-test="list-empty">
       {{ searching ? t("list.noResults") : t("list.empty") }}
     </p>
+    <ContextMenu
+      v-if="menu"
+      :items="menuItems"
+      :x="menu.x"
+      :y="menu.y"
+      :label="t('list.section.menu')"
+      @select="onMenu"
+      @close="menu = undefined"
+    />
   </div>
 </template>

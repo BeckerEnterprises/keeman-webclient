@@ -305,6 +305,7 @@ export default {
     includeTrash: "Papierkorb einbeziehen",
     newEntry: "Neuer Eintrag",
     newGroup: "Neue Gruppe",
+    newSection: "Neuer Abschnitt",
     subgroups: "Einträge aus Untergruppen",
     detailBottom: "Details unten anzeigen",
     detailRight: "Details rechts anzeigen",
@@ -337,6 +338,8 @@ export default {
     results: "Suchergebnisse",
     icon: "Icon",
     columns: {
+      position: "Nr.",
+      positionLong: "Nummer in der Reihenfolge der Gruppe",
       totp: "TOTP",
       title: "Titel",
       username: "Benutzername",
@@ -346,6 +349,22 @@ export default {
     },
     empty: "Keine Einträge in dieser Gruppe.",
     noResults: "Nichts gefunden.",
+    sortToMove: "Zum Verschieben nach Nr. sortieren.",
+    section: {
+      new: "Neuer Abschnitt",
+      name: "Name",
+      nameHint: "Ohne Namen erscheint nur eine Trennlinie.",
+      unnamed: "Abschnitt ohne Namen",
+      menu: "Abschnitt",
+      rename: "Umbenennen",
+      up: "Nach oben",
+      down: "Nach unten",
+      dissolve: "Abschnitt auflösen",
+      dissolveTop:
+        "„{name}“ wird aufgelöst. Seine Einträge bleiben in der Gruppe und kommen ans Ende der Einträge ohne Abschnitt.",
+      dissolveInto:
+        "„{name}“ wird aufgelöst. Seine Einträge bleiben in der Gruppe und kommen ans Ende von „{above}“.",
+    },
   },
   entry: {
     detail: "Details",
@@ -795,6 +814,8 @@ export default {
     copyUrl: "URL kopieren",
     openUrl: "URL öffnen",
     copyTotp: "TOTP-Code kopieren",
+    moveUp: "Eintrag oder Abschnitt nach oben",
+    moveDown: "Eintrag oder Abschnitt nach unten",
     lock: "Sperren",
     help: "Diese Übersicht",
     keys: {
@@ -804,6 +825,8 @@ export default {
       Escape: "Esc",
       F2: "F2",
       F6: "F6",
+      ArrowUp: "↑",
+      ArrowDown: "↓",
     },
   },
   clipboard: {

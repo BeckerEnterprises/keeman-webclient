@@ -26,9 +26,11 @@ import EntryDetail from "../../components/detail/EntryDetail.vue";
 import ConfirmDialog from "../../components/dialogs/ConfirmDialog.vue";
 import GroupDialog from "../../components/dialogs/GroupDialog.vue";
 import MoveDialog from "../../components/dialogs/MoveDialog.vue";
+import SectionDialog from "../../components/dialogs/SectionDialog.vue";
 import ShortcutsDialog from "../../components/dialogs/ShortcutsDialog.vue";
 import EntryEditor from "../../components/editor/EntryEditor.vue";
 import EntryList from "../../components/list/EntryList.vue";
+import type { ListGroup } from "../../components/list/list-group";
 import VaultTree from "../../components/tree/VaultTree.vue";
 import AppIcon from "../../components/ui/AppIcon";
 import type { DragPayload } from "../../dnd";
@@ -76,6 +78,23 @@ type Dialog =
     }
   | { kind: "emptyBin"; vaultId: string }
   | { kind: "repairEntry"; vaultId: string; entryId: string }
+  | {
+      kind: "section";
+      vaultId: string;
+      groupId: string;
+      /** With an ID: rename this section. */
+      sectionId?: string;
+      name?: string;
+    }
+  | {
+      kind: "dissolve";
+      vaultId: string;
+      groupId: string;
+      sectionId: string;
+      /** Name of the section above; `undefined`: none (entries without). */
+      above: string | undefined;
+      name: string;
+    }
   | { kind: "shortcuts" };
 const dialog = ref<Dialog>();
 
@@ -187,6 +206,21 @@ const entries = computed<readonly EntrySummary[]>(() => {
     .filter((e): e is EntrySummary => e !== undefined);
 });
 
+/** The list of one group: sections and manual order apply there. */
+const listGroup = computed<ListGroup | undefined>(() => {
+  const node = group.value;
+  const current = vault.value;
+  if (!node || !current || browse.searching || browse.layout.subgroups)
+    return undefined;
+  return {
+    vaultId: current.id,
+    groupId: node.id,
+    sections: node.sections,
+    writable:
+      current.writable && node.writable && !node.inTrash && node.kind !== "bin",
+  };
+});
+
 function pathOf(entry: EntrySummary): string {
   const v = vaults.vaults.find((x) => x.id === entry.vaultId);
   if (!v) return "";
@@ -237,7 +271,14 @@ const actions: MainActions = {
     if (entry) void router.push(`${groupPath(v, entry.groupId)}/entries/${id}`);
   },
   newEntry(v, g) {
-    void router.push(`${groupPath(v, g)}/new`);
+    // In the section of the entry at hand, if it is in this group.
+    const at = current();
+    const section =
+      at && at.vaultId === v && at.groupId === g ? at.section : undefined;
+    void router.push({
+      path: `${groupPath(v, g)}/new`,
+      query: section === undefined ? {} : { section },
+    });
   },
   editEntry(v, id) {
     const entry = vaults.vaults.find((x) => x.id === v)?.entries.get(id);
@@ -262,6 +303,41 @@ const actions: MainActions = {
   },
   reorderGroup(v, g, direction) {
     void run(() => vaults.engine().reorderGroup(v, g, direction));
+  },
+  reorderEntries(v, ids, direction) {
+    void run(() => vaults.engine().reorderEntries(v, ids, direction));
+  },
+  newSection(v, g) {
+    dialog.value = { kind: "section", vaultId: v, groupId: g };
+  },
+  renameSection(v, g, sectionId) {
+    const node = vaults.vaults.find((x) => x.id === v)?.tree.nodes.get(g);
+    const section = node?.sections.find((s) => s.id === sectionId);
+    if (section)
+      dialog.value = {
+        kind: "section",
+        vaultId: v,
+        groupId: g,
+        sectionId,
+        name: section.name,
+      };
+  },
+  moveSection(v, g, sectionId, direction) {
+    void run(() => vaults.engine().moveSection(v, g, sectionId, direction));
+  },
+  dissolveSection(v, g, sectionId) {
+    const node = vaults.vaults.find((x) => x.id === v)?.tree.nodes.get(g);
+    const at = node?.sections.findIndex((s) => s.id === sectionId) ?? -1;
+    const section = node?.sections[at];
+    if (!node || !section) return;
+    dialog.value = {
+      kind: "dissolve",
+      vaultId: v,
+      groupId: g,
+      sectionId,
+      name: section.name,
+      above: at > 0 ? (node.sections[at - 1]?.name ?? "") : undefined,
+    };
   },
   moveDialog(v, items) {
     dialog.value = { kind: "move", vaultId: v, items };
@@ -461,6 +537,40 @@ async function confirmDelete(): Promise<void> {
   if (ok) leaveDeleted(current.items);
 }
 
+async function saveSection(name: string): Promise<void> {
+  const current = dialog.value;
+  if (current?.kind !== "section") return;
+  const { vaultId: v, groupId: g, sectionId } = current;
+  const ok = await run(() =>
+    sectionId === undefined
+      ? vaults.engine().createSection(v, g, name)
+      : vaults.engine().renameSection(v, g, sectionId, name),
+  );
+  if (ok) dialog.value = undefined;
+}
+
+async function confirmDissolve(): Promise<void> {
+  const current = dialog.value;
+  if (current?.kind !== "dissolve") return;
+  dialog.value = undefined;
+  await run(() =>
+    vaults
+      .engine()
+      .dissolveSection(current.vaultId, current.groupId, current.sectionId),
+  );
+}
+
+/** Text of the dissolve question: where the entries go. */
+function dissolveText(current: Extract<Dialog, { kind: "dissolve" }>): string {
+  const name = current.name === "" ? t("list.section.unnamed") : current.name;
+  if (current.above === undefined)
+    return t("list.section.dissolveTop", { name });
+  return t("list.section.dissolveInto", {
+    name,
+    above: current.above === "" ? t("list.section.unnamed") : current.above,
+  });
+}
+
 async function confirmEmptyBin(): Promise<void> {
   const current = dialog.value;
   if (current?.kind !== "emptyBin") return;
@@ -579,6 +689,22 @@ useShortcuts((): Shortcut[] => [
     label: "shortcuts.rename",
     run: () => {
       tree.value?.startRename();
+    },
+  },
+  {
+    scope: "list",
+    combos: [{ key: "ArrowUp", alt: true }],
+    label: "shortcuts.moveUp",
+    run: () => {
+      list.value?.moveBy(-1);
+    },
+  },
+  {
+    scope: "list",
+    combos: [{ key: "ArrowDown", alt: true }],
+    label: "shortcuts.moveDown",
+    run: () => {
+      list.value?.moveBy(1);
     },
   },
   {
@@ -803,6 +929,17 @@ function back(): void {
       >
         <AppIcon ui="newGroup" /> {{ t("main.newGroup") }}
       </button>
+      <button
+        type="button"
+        class="secondary small"
+        :disabled="!listGroup?.writable"
+        data-test="new-section"
+        @click="
+          listGroup && actions.newSection(listGroup.vaultId, listGroup.groupId)
+        "
+      >
+        <AppIcon ui="section" /> {{ t("main.newSection") }}
+      </button>
       <label class="choice small-text"
         ><input
           :checked="browse.layout.subgroups"
@@ -938,6 +1075,7 @@ function back(): void {
           :active-id="entryId"
           :searching="browse.searching"
           :path-of="pathOf"
+          :group="listGroup"
         />
       </section>
       <section
@@ -956,6 +1094,11 @@ function back(): void {
           :vault-id="vaultId"
           :group-id="groupId"
           :entry-id="mode === 'edit' ? entryId : undefined"
+          :section="
+            mode === 'new' && typeof route.query.section === 'string'
+              ? route.query.section
+              : undefined
+          "
           @saved="editorSaved"
           @cancel="editorCancel"
         />
@@ -1033,6 +1176,22 @@ function back(): void {
       danger
       :busy="busy"
       @confirm="confirmRepairEntry"
+      @close="dialog = undefined"
+    />
+    <SectionDialog
+      v-if="dialog?.kind === 'section'"
+      :name="dialog.name"
+      :busy="busy"
+      @save="saveSection"
+      @close="dialog = undefined"
+    />
+    <ConfirmDialog
+      v-if="dialog?.kind === 'dissolve'"
+      :title="t('list.section.dissolve')"
+      :text="dissolveText(dialog)"
+      :confirm="t('list.section.dissolve')"
+      :busy="busy"
+      @confirm="confirmDissolve"
       @close="dialog = undefined"
     />
     <ShortcutsDialog

@@ -15,6 +15,22 @@ export interface MainActions {
   groupProperties(vaultId: string, groupId: string): void;
   renameGroup(vaultId: string, groupId: string, name: string): Promise<boolean>;
   reorderGroup(vaultId: string, groupId: string, direction: -1 | 1): void;
+  /** Entries of one group one place up or down in its order. */
+  reorderEntries(
+    vaultId: string,
+    entryIds: readonly string[],
+    direction: -1 | 1,
+  ): void;
+  newSection(vaultId: string, groupId: string): void;
+  renameSection(vaultId: string, groupId: string, sectionId: string): void;
+  moveSection(
+    vaultId: string,
+    groupId: string,
+    sectionId: string,
+    direction: -1 | 1,
+  ): void;
+  /** Asks first; the entries join the section above. */
+  dissolveSection(vaultId: string, groupId: string, sectionId: string): void;
   moveDialog(vaultId: string, items: ItemRef[]): void;
   drop(payload: DragPayload, target: MoveTarget): void;
   remove(vaultId: string, items: ItemRef[], permanent?: boolean): void;

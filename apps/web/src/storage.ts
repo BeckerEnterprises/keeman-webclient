@@ -150,7 +150,8 @@ export interface ViewLayout {
   detail: "right" | "bottom";
   /** "Show entries of subgroups". */
   subgroups: boolean;
-  sort: "title" | "username" | "url" | "modified";
+  /** `position`: the manual order of the group (column "No."). */
+  sort: "position" | "title" | "username" | "url" | "modified";
   dir: "asc" | "desc";
 }
 
@@ -163,7 +164,7 @@ export interface TreeState {
 export const DEFAULT_LAYOUT: Readonly<ViewLayout> = Object.freeze({
   detail: "right",
   subgroups: false,
-  sort: "title",
+  sort: "position",
   dir: "asc",
 });
 
@@ -176,12 +177,13 @@ const Uuid = v.pipe(
 );
 
 const ViewSchema = v.object({
-  v: v.literal(1),
+  // Version 1 knew no manual order; it is read once and saved as 2.
+  v: v.picklist([1, 2]),
   layout: v.optional(
     v.object({
       detail: v.picklist(["right", "bottom"]),
       subgroups: v.boolean(),
-      sort: v.picklist(["title", "username", "url", "modified"]),
+      sort: v.picklist(["position", "title", "username", "url", "modified"]),
       dir: v.picklist(["asc", "desc"]),
     }),
   ),
@@ -202,12 +204,23 @@ type ViewData = v.InferOutput<typeof ViewSchema>;
 
 function loadView(): ViewData {
   const text = read(STORAGE_KEYS.view);
-  if (text === null) return { v: 1 };
+  if (text === null) return { v: 2 };
   try {
-    return v.parse(ViewSchema, JSON.parse(text));
+    const data = v.parse(ViewSchema, JSON.parse(text));
+    if (data.v === 2) return data;
+    // The manual order becomes the default once, also for saved layouts.
+    const upgraded: ViewData = {
+      ...data,
+      v: 2,
+      ...(data.layout
+        ? { layout: { ...data.layout, sort: "position", dir: "asc" } }
+        : {}),
+    };
+    saveView(upgraded);
+    return upgraded;
   } catch {
     remove(STORAGE_KEYS.view);
-    return { v: 1 };
+    return { v: 2 };
   }
 }
 

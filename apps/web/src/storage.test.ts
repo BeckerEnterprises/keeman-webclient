@@ -134,9 +134,44 @@ describe("rollback marks", () => {
     viewState.forget(USER(39));
     expect(viewState.tree(USER(39), USER(2)).open).toEqual([]);
     // Invalid content is dropped.
-    localStorage.setItem("keeman.view", '{"v":1,"users":{"x":{}}}');
+    localStorage.setItem("keeman.view", '{"v":2,"users":{"x":{}}}');
     expect(viewState.layout()).toEqual(DEFAULT_LAYOUT);
     expect(localStorage.getItem("keeman.view")).toBeNull();
+  });
+
+  it("makes the manual order the default once (keeman.view 1 to 2)", () => {
+    expect(DEFAULT_LAYOUT.sort).toBe("position");
+    localStorage.setItem(
+      "keeman.view",
+      JSON.stringify({
+        v: 1,
+        layout: {
+          detail: "bottom",
+          subgroups: true,
+          sort: "title",
+          dir: "desc",
+        },
+        users: {
+          [USER(1)]: { tree: { [USER(2)]: { open: [USER(3)], closed: [] } } },
+        },
+      }),
+    );
+    expect(viewState.layout()).toEqual({
+      detail: "bottom",
+      subgroups: true,
+      sort: "position",
+      dir: "asc",
+    });
+    expect(viewState.tree(USER(1), USER(2)).open).toEqual([USER(3)]);
+    expect(
+      JSON.parse(localStorage.getItem("keeman.view") ?? "{}"),
+    ).toMatchObject({
+      v: 2,
+      layout: { sort: "position" },
+    });
+    // A later choice stays.
+    viewState.saveLayout({ ...viewState.layout(), sort: "modified" });
+    expect(viewState.layout().sort).toBe("modified");
     expect(JSON.stringify(localStorage).length).toBeLessThan(600_000);
   });
 });

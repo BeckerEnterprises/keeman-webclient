@@ -38,6 +38,8 @@ const props = defineProps<{
   vaultId: string;
   groupId: string;
   entryId?: string;
+  /** For a new entry: the section it starts in. */
+  section?: string;
 }>();
 const emit = defineEmits<{
   saved: [id: string, notices: Notice[]];
@@ -56,6 +58,16 @@ const ids = {
 };
 
 /** A plain copy; reactive proxies cannot be cloned structurally. */
+/** The section a new entry starts in, if the group still has it. */
+function sectionNow(): string | undefined {
+  const section = props.section;
+  if (section === undefined) return undefined;
+  const node = vaults.vaults
+    .find((v) => v.id === props.vaultId)
+    ?.tree.nodes.get(props.groupId);
+  return node?.sections.some((s) => s.id === section) ? section : undefined;
+}
+
 function copyDraft(source: EntryDraft): EntryDraft {
   return {
     ...source,
@@ -207,6 +219,7 @@ async function save(): Promise<void> {
           props.groupId,
           copyDraft(draft.value),
           entryId,
+          sectionNow(),
         )
       ).id;
     }
