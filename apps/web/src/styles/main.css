@@ -1218,6 +1218,43 @@ a.button.small {
   border-radius: var(--radius);
 }
 
+.icon-picker.bare {
+  border: none;
+  padding: 0;
+}
+
+.icon-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+}
+
+.icon-field {
+  padding: 0.25rem 0.75rem 0.75rem;
+}
+
+.icon-field-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 4.5rem;
+  height: 3.5rem;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+}
+
+.icon-field-button:hover {
+  border-color: var(--border);
+  background: var(--info-bg);
+}
+
+.icon-field-none .icon {
+  opacity: 0.55;
+}
+
 .icon-filter {
   width: 100%;
   margin-bottom: 0.4rem;

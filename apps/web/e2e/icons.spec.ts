@@ -94,17 +94,19 @@ test.describe("custom icons", () => {
     await treeRow(page, "Kunden").click({ button: "right" });
     await page.getByTestId("menu-properties").click();
     const dialog = page.getByTestId("group-dialog");
-    await dialog
-      .getByTestId("icon-upload-file")
-      .first()
-      .setInputFiles({
-        name: "kunden.svg",
-        mimeType: "image/svg+xml",
-        buffer: Buffer.from(SVG),
-      });
-    const picker = dialog.getByTestId("icon-picker").first();
+    const tile = dialog.getByTestId("icon-field").first();
+    await tile.click();
+    const picker = page.getByTestId("icon-dialog");
+    await picker.getByTestId("icon-upload-file").setInputFiles({
+      name: "kunden.svg",
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from(SVG),
+    });
     await expect(picker.getByTestId("icon-custom")).toHaveCount(2);
     await expect(picker.getByTestId("icon-custom").nth(1)).toBeChecked();
+    await page.getByTestId("icon-dialog-apply").click();
+    await expect(tile.getByTestId("custom-icon")).toBeVisible();
+    await expect(tile).toHaveAccessibleName("Icon: kunden");
     await page.getByTestId("group-dialog-save").click();
     await expect(
       treeRow(page, "Kunden").getByTestId("custom-icon"),
@@ -130,6 +132,72 @@ test.describe("custom icons", () => {
       (n) => n.name === "Kunden",
     );
     expect(kunden?.customIcon).toBeDefined();
+  });
+
+  test("shows the icons of a group as tiles that open a picker of their own", async ({
+    page,
+  }) => {
+    const account = await createAccountWithVault("groupicons");
+    const { device, vaultId } = account;
+    await loginViaUi(page, account);
+    await openVault(page, "Persönlich");
+    await page.getByTestId("new-group").click();
+    const dialog = page.getByTestId("group-dialog");
+    await dialog.getByTestId("group-dialog-name").fill("Server");
+    const tiles = dialog.getByTestId("icon-field");
+    const icon = tiles.nth(0);
+    const entryIcon = tiles.nth(1);
+    await expect(tiles).toHaveCount(2);
+    await expect(page.getByTestId("icon-picker")).toHaveCount(0);
+    await expect(icon).toHaveAccessibleName("Icon: folder");
+    await expect(entryIcon).toHaveAccessibleName(
+      "Icon für neue Einträge: Von der Elterngruppe",
+    );
+
+    // Cancel and Escape keep the icon; Escape closes only the picker.
+    const picker = page.getByTestId("icon-dialog");
+    await icon.click();
+    await picker.getByTestId("icon-filter").fill("server");
+    await picker.getByTestId("icon-server").check();
+    await page.getByTestId("icon-dialog-cancel").click();
+    await expect(picker).toHaveCount(0);
+    await expect(icon).toBeFocused();
+    await expect(icon).toHaveAccessibleName("Icon: folder");
+    await icon.click();
+    await expect(picker.getByTestId("icon-server")).not.toBeChecked();
+    await picker.getByTestId("icon-server").check();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(icon).toHaveAccessibleName("Icon: folder");
+
+    // Apply takes the choice.
+    await icon.click();
+    await picker.getByTestId("icon-filter").fill("server");
+    await picker.getByTestId("icon-server").check();
+    await page.getByTestId("icon-dialog-apply").click();
+    await expect(icon).toHaveAccessibleName("Icon: server");
+    await entryIcon.click();
+    await expect(picker.getByTestId("icon-none")).toBeChecked();
+    await picker.getByTestId("icon-filter").fill("terminal");
+    await picker.getByTestId("icon-terminal").check();
+    await page.getByTestId("icon-dialog-apply").click();
+    await expect(entryIcon).toHaveAccessibleName(
+      "Icon für neue Einträge: terminal",
+    );
+    await page.getByTestId("group-dialog-save").click();
+    await expect(treeRow(page, "Server")).toBeVisible();
+
+    await device.engine.pull(vaultId);
+    const vault = device.engine.snapshot.vaults.find((v) => v.id === vaultId);
+    const group = [...(vault?.tree.nodes.values() ?? [])].find(
+      (n) => n.name === "Server",
+    );
+    expect(group?.iconRef).toEqual({ type: "builtin", name: "server" });
+    expect(group?.defaultEntryIcon).toEqual({
+      type: "builtin",
+      name: "terminal",
+    });
   });
 
   test("fetches a favicon with only the origin and shows errors", async ({

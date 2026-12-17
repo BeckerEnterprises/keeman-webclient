@@ -30,6 +30,8 @@ const props = defineProps<{
   vaultId: string;
   /** Pre-filled for "Fetch favicon", e.g. the entry's URL. */
   faviconUrl?: string;
+  /** Without a frame; the label is only for screen readers. */
+  bare?: boolean;
 }>();
 const model = defineModel<IconRef | null>({ required: true });
 const { t } = useI18n();
@@ -132,12 +134,13 @@ function fetchFavicon(): void {
 <template>
   <fieldset
     class="icon-picker"
+    :class="{ bare }"
     data-test="icon-picker"
     @drop.prevent="upload(imageOf($event.dataTransfer))"
     @dragover.prevent
     @paste="upload(imageOf($event.clipboardData))"
   >
-    <legend>{{ props.label }}</legend>
+    <legend :class="{ 'sr-only': bare }">{{ props.label }}</legend>
     <div v-if="custom.length > 0 || writable" class="icon-custom-section">
       <span class="icon-section-title">{{ t("icons.custom") }}</span>
       <div

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * A modal native `<dialog>`: Escape closes, the focus returns to where it
- * was. Only one dialog is open at a time.
+ * was. A dialog may open one more on top of it; Escape then closes only
+ * the top one.
  */
 import { onBeforeUnmount, onMounted, ref, useId } from "vue";
 

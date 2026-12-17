@@ -796,6 +796,8 @@ const en: typeof de = {
   },
   icons: {
     search: "Search icons",
+    apply: "Apply",
+    current: "{label}: {choice}",
     custom: "Custom icons",
     builtin: "Built-in icons",
     unnamed: "Unnamed",

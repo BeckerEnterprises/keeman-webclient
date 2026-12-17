@@ -4,7 +4,7 @@ import type { IconRef, TreeNode } from "@keeman/core";
 import { onMounted, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import AppDialog from "../ui/AppDialog.vue";
-import IconPicker from "../ui/IconPicker.vue";
+import IconField from "../ui/IconField.vue";
 
 const props = defineProps<{
   vaultId: string;
@@ -67,19 +67,21 @@ onMounted(() => document.getElementById(ids.name)?.focus());
           {{ t("error.sync_invalid_name") }}
         </p>
       </div>
-      <IconPicker
-        v-model="icon"
-        :label="t('groupDialog.icon')"
-        fallback="folder"
-        :vault-id="vaultId"
-      />
-      <IconPicker
-        v-model="defaultEntryIcon"
-        :label="t('groupDialog.defaultEntryIcon')"
-        :none-label="t('groupDialog.inherit')"
-        fallback="key-round"
-        :vault-id="vaultId"
-      />
+      <div class="icon-fields">
+        <IconField
+          v-model="icon"
+          :label="t('groupDialog.icon')"
+          fallback="folder"
+          :vault-id="vaultId"
+        />
+        <IconField
+          v-model="defaultEntryIcon"
+          :label="t('groupDialog.defaultEntryIcon')"
+          :none-label="t('groupDialog.inherit')"
+          fallback="key-round"
+          :vault-id="vaultId"
+        />
+      </div>
       <div class="field">
         <label :for="ids.notes">{{ t("entry.notes") }}</label>
         <textarea

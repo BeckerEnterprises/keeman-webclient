@@ -815,6 +815,8 @@ export default {
   },
   icons: {
     search: "Icons durchsuchen",
+    apply: "Übernehmen",
+    current: "{label}: {choice}",
     custom: "Eigene Icons",
     builtin: "Eingebaute Icons",
     unnamed: "Ohne Namen",
