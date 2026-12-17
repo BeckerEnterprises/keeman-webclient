@@ -100,6 +100,16 @@ test.describe("manual order", () => {
     await entryRow(page, "B").click();
     await page.keyboard.press("Alt+ArrowUp");
     await expectListing(page, ["A", "C", "B", "D"]);
+    // The row keeps the focus: further presses go on moving it.
+    await expect(entryRow(page, "B")).toBeFocused();
+    await page.keyboard.press("Alt+ArrowUp");
+    await expectListing(page, ["A", "B", "C", "D"]);
+    await page.keyboard.press("Alt+ArrowUp");
+    await expectListing(page, ["B", "A", "C", "D"]);
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.keyboard.press("Alt+ArrowDown");
+    await expectListing(page, ["A", "C", "B", "D"]);
+    await expect(entryRow(page, "B")).toBeFocused();
     await entryRow(page, "C").click();
     await entryRow(page, "B").click({ modifiers: ["Shift"] });
     await page.keyboard.press("Alt+ArrowDown");

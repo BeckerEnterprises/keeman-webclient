@@ -20,7 +20,7 @@ export interface MainActions {
     vaultId: string,
     entryIds: readonly string[],
     direction: -1 | 1,
-  ): void;
+  ): Promise<void>;
   newSection(vaultId: string, groupId: string): void;
   renameSection(vaultId: string, groupId: string, sectionId: string): void;
   moveSection(
@@ -28,7 +28,7 @@ export interface MainActions {
     groupId: string,
     sectionId: string,
     direction: -1 | 1,
-  ): void;
+  ): Promise<void>;
   /** Asks first; the entries join the section above. */
   dissolveSection(vaultId: string, groupId: string, sectionId: string): void;
   moveDialog(vaultId: string, items: ItemRef[]): void;

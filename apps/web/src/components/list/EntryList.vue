@@ -238,13 +238,32 @@ function focusedSection(): Extract<Row, { kind: "section" }> | undefined {
  * Alt+arrow: a focused heading moves its section, otherwise the selected
  * entries move one place.
  */
+/**
+ * After a move the row is elsewhere in the DOM, and moving an element
+ * takes its focus: it goes back to the row, unless it went elsewhere.
+ */
+async function keepFocus(key: string, moved: Promise<void>): Promise<void> {
+  await moved;
+  await nextTick();
+  const active = document.activeElement;
+  if (active && active !== document.body && !grid.value?.contains(active))
+    return;
+  const index = rows.value.findIndex((row) => row.key === key);
+  if (index < 0) return;
+  focusKey.value = key;
+  list.value?.scrollToIndex(index);
+  focusElement(key);
+}
+
 function moveBy(direction: -1 | 1): void {
   const group = props.group;
   const section = focusedSection();
   if (group && section) {
     if (!movable.value) return;
-    actions.moveSection(group.vaultId, group.groupId, section.id, direction);
-    focusElement(section.key);
+    void keepFocus(
+      section.key,
+      actions.moveSection(group.vaultId, group.groupId, section.id, direction),
+    );
     return;
   }
   if (!group) return;
@@ -260,12 +279,15 @@ function moveBy(direction: -1 | 1): void {
         : [];
   const entries = shown.value.filter((e) => ids.includes(e.id));
   if (entries.length === 0 || entries.some((e) => !e.writable)) return;
-  actions.reorderEntries(
-    group.vaultId,
-    entries.map((e) => e.id),
-    direction,
+  const key = focusKey.value ?? entries[0]?.id ?? "";
+  void keepFocus(
+    key,
+    actions.reorderEntries(
+      group.vaultId,
+      entries.map((e) => e.id),
+      direction,
+    ),
   );
-  if (focusKey.value) focusElement(focusKey.value);
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -277,6 +299,15 @@ function onKeydown(event: KeyboardEvent): void {
   const extend = event.shiftKey;
   const section = focusedSection();
   if (section && onSectionKey(event, section)) return;
+  const row = rows.value[index];
+  if (
+    row?.kind === "entry" &&
+    (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))
+  ) {
+    event.preventDefault();
+    openEntryMenu(row.entry);
+    return;
+  }
   switch (event.key) {
     case "ArrowDown":
       if (event.altKey) return;
@@ -323,15 +354,42 @@ function onKeydown(event: KeyboardEvent): void {
 
 // ------------------------------------------------------------ sections
 
-const menu = ref<{
-  section: Extract<Row, { kind: "section" }>;
-  x: number;
-  y: number;
-}>();
+// ------------------------------------------------------------ menus
+
+type SectionRow = Extract<Row, { kind: "section" }>;
+
+/** The menu of a heading or of an entry, at a point. */
+const menu = ref<
+  | { kind: "section"; section: SectionRow; x: number; y: number }
+  | { kind: "entry"; entry: EntrySummary; x: number; y: number }
+>();
+
+function entryMenu(entry: EntrySummary): MenuItem[] {
+  return [
+    { key: "details", label: t("list.entryMenu.details"), ui: "eye" },
+    {
+      key: "edit",
+      label: t("list.entryMenu.edit"),
+      ui: "edit",
+      disabled: !entry.writable,
+    },
+    {
+      key: "delete",
+      label: entry.inTrash
+        ? t("tree.deletePermanently")
+        : t("list.entryMenu.delete"),
+      ui: "delete",
+      danger: true,
+      disabled: !entry.writable,
+    },
+  ];
+}
 
 const menuItems = computed<MenuItem[]>(() => {
-  const section = menu.value?.section;
-  if (!section) return [];
+  const current = menu.value;
+  if (!current) return [];
+  if (current.kind === "entry") return entryMenu(current.entry);
+  const section = current.section;
   const all = props.group?.sections ?? [];
   const at = all.findIndex((s) => s.id === section.id);
   const disabled = !movable.value;
@@ -364,33 +422,63 @@ const menuItems = computed<MenuItem[]>(() => {
   ];
 });
 
-function openMenu(
-  section: Extract<Row, { kind: "section" }>,
-  x?: number,
-  y?: number,
-): void {
+/** Below the row unless a pointer gives the place. */
+function menuPlace(key: string, x?: number, y?: number) {
   const box = grid.value
-    ?.querySelector(`[data-row-key="${CSS.escape(section.key)}"]`)
+    ?.querySelector(`[data-row-key="${CSS.escape(key)}"]`)
     ?.getBoundingClientRect();
-  focusKey.value = section.key;
-  menu.value = {
-    section,
+  return {
     x: x ?? (box ? box.left + 24 : 0),
     y: y ?? (box ? box.bottom : 0),
   };
 }
 
+function openMenu(section: SectionRow, x?: number, y?: number): void {
+  focusKey.value = section.key;
+  menu.value = { kind: "section", section, ...menuPlace(section.key, x, y) };
+}
+
+/** The menu of an entry; an entry outside the selection becomes it. */
+function openEntryMenu(entry: EntrySummary, x?: number, y?: number): void {
+  focusKey.value = entry.id;
+  if (!selected.value.has(entry.id)) browse.select([entry.id], entry.id);
+  menu.value = { kind: "entry", entry, ...menuPlace(entry.id, x, y) };
+}
+
 function onMenu(key: string): void {
-  const section = menu.value?.section;
+  const current = menu.value;
   menu.value = undefined;
+  if (current?.kind === "entry") {
+    onEntryMenu(key, current.entry);
+    return;
+  }
   const group = props.group;
-  if (!section || !group) return;
+  if (!current || !group) return;
+  const section = current.section;
   const { vaultId, groupId } = group;
   if (key === "rename") actions.renameSection(vaultId, groupId, section.id);
   else if (key === "up" || key === "down")
-    actions.moveSection(vaultId, groupId, section.id, key === "up" ? -1 : 1);
+    void keepFocus(
+      section.key,
+      actions.moveSection(vaultId, groupId, section.id, key === "up" ? -1 : 1),
+    );
   else if (key === "dissolve")
     actions.dissolveSection(vaultId, groupId, section.id);
+}
+
+function onEntryMenu(key: string, entry: EntrySummary): void {
+  if (key === "details") {
+    browse.select([entry.id], entry.id);
+    actions.openEntry(entry.vaultId, entry.id);
+  } else if (key === "edit") actions.editEntry(entry.vaultId, entry.id);
+  else if (key === "delete") {
+    // The selection the entry belongs to, else the entry alone.
+    const ids = selected.value.has(entry.id) ? browse.selection : [entry.id];
+    const items = shown.value
+      .filter((e) => ids.includes(e.id) && e.vaultId === entry.vaultId)
+      .map((e) => ({ kind: "entry" as const, id: e.id }));
+    actions.remove(entry.vaultId, items);
+  }
 }
 
 /** Keys on a heading; `true` if handled. Nothing acts on entries there. */
@@ -690,6 +778,9 @@ defineExpose({
           :data-entry-id="row.entry.id"
           @click="onClick($event, row.entry)"
           @dblclick="actions.editEntry(row.entry.vaultId, row.entry.id)"
+          @contextmenu.prevent="
+            openEntryMenu(row.entry, $event.clientX, $event.clientY)
+          "
           @focus="focusKey = row.key"
           @dragstart="onDragStart($event, row.entry)"
           @dragend="endDrag()"
@@ -760,7 +851,11 @@ defineExpose({
       :items="menuItems"
       :x="menu.x"
       :y="menu.y"
-      :label="t('list.section.menu')"
+      :label="
+        menu.kind === 'entry'
+          ? t('list.entryMenu.label')
+          : t('list.section.menu')
+      "
       @select="onMenu"
       @close="menu = undefined"
     />

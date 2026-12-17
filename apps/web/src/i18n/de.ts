@@ -350,6 +350,12 @@ export default {
     empty: "Keine Einträge in dieser Gruppe.",
     noResults: "Nichts gefunden.",
     sortToMove: "Zum Verschieben nach Nr. sortieren.",
+    entryMenu: {
+      label: "Eintrag",
+      details: "Details",
+      edit: "Bearbeiten",
+      delete: "Löschen",
+    },
     section: {
       new: "Neuer Abschnitt",
       name: "Name",

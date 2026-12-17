@@ -304,8 +304,8 @@ const actions: MainActions = {
   reorderGroup(v, g, direction) {
     void run(() => vaults.engine().reorderGroup(v, g, direction));
   },
-  reorderEntries(v, ids, direction) {
-    void run(() => vaults.engine().reorderEntries(v, ids, direction));
+  async reorderEntries(v, ids, direction) {
+    await run(() => vaults.engine().reorderEntries(v, ids, direction));
   },
   newSection(v, g) {
     dialog.value = { kind: "section", vaultId: v, groupId: g };
@@ -322,8 +322,8 @@ const actions: MainActions = {
         name: section.name,
       };
   },
-  moveSection(v, g, sectionId, direction) {
-    void run(() => vaults.engine().moveSection(v, g, sectionId, direction));
+  async moveSection(v, g, sectionId, direction) {
+    await run(() => vaults.engine().moveSection(v, g, sectionId, direction));
   },
   dissolveSection(v, g, sectionId) {
     const node = vaults.vaults.find((x) => x.id === v)?.tree.nodes.get(g);

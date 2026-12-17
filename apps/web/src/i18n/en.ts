@@ -344,6 +344,12 @@ const en: typeof de = {
     empty: "No entries in this group.",
     noResults: "Nothing found.",
     sortToMove: "Sort by No. to move entries.",
+    entryMenu: {
+      label: "Entry",
+      details: "Details",
+      edit: "Edit",
+      delete: "Delete",
+    },
     section: {
       new: "New section",
       name: "Name",

@@ -97,6 +97,15 @@ describe("manual order of entries", () => {
     expect(listing(a.engine, a.vaultId, group)).toEqual(["A", "C", "B", "D"]);
     await a.engine.reorderEntries(a.vaultId, [ids.A ?? "", ids.C ?? ""], 1);
     expect(listing(a.engine, a.vaultId, group)).toEqual(["B", "A", "C", "D"]);
+    // Steps given at once each start from where the one before ended.
+    await Promise.all([
+      a.engine.reorderEntries(a.vaultId, [ids.D ?? ""], -1),
+      a.engine.reorderEntries(a.vaultId, [ids.D ?? ""], -1),
+    ]);
+    expect(listing(a.engine, a.vaultId, group)).toEqual(["B", "D", "A", "C"]);
+    await a.engine.reorderEntries(a.vaultId, [ids.D ?? ""], 1);
+    await a.engine.reorderEntries(a.vaultId, [ids.D ?? ""], 1);
+    expect(listing(a.engine, a.vaultId, group)).toEqual(["B", "A", "C", "D"]);
     // At the edges nothing happens.
     expect(
       (await a.engine.reorderEntries(a.vaultId, [ids.B ?? ""], -1)).notices,

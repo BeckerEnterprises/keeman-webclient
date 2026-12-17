@@ -1875,9 +1875,20 @@ export class SyncEngine {
   ): Promise<WriteResult> {
     if (entryIds.length === 0) return noChange();
     const state = this.#state(vaultId);
-    const plan = reorderTarget(layoutOf(this.#ops(state)), entryIds, direction);
-    if (!plan) return noChange();
-    return this.move(vaultId, plan.items, { vaultId, ...plan.target });
+    const ops = this.#ops(state);
+    // Planned when the write runs: a step queued behind another one
+    // starts from where that one put the entries.
+    return this.#write(state, () => {
+      const plan = reorderTarget(layoutOf(ops), entryIds, direction);
+      if (!plan) return [];
+      const target = { vaultId, ...plan.target };
+      const check = checkMove(ops, ops, plan.items, target);
+      if (!check.ok)
+        throw new SyncError(
+          check.reason === "read_only" ? "read_only" : "invalid_target",
+        );
+      return planMove(ops, plan.items, target, basesOf(state, plan.items));
+    });
   }
 
   // ------------------------------------------------------------ sections
@@ -1923,8 +1934,7 @@ export class SyncEngine {
   ): Promise<WriteResult> {
     const state = this.#state(vaultId);
     const ops = this.#ops(state);
-    if (planMoveSection(ops, groupId, sectionId, direction).length === 0)
-      return noChange();
+    // Planned when the write runs, like a reordering of entries.
     return this.#write(state, () =>
       planMoveSection(ops, groupId, sectionId, direction),
     );
