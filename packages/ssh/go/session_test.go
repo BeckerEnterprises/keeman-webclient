@@ -27,9 +27,13 @@ type fakeHost struct {
 	password    string
 	hasPassword bool
 	answers     []string
+	privateKey  string
+	passphrases []string
 
 	mu         sync.Mutex
 	hostKeys   []string
+	keyAsks    int
+	retries    []bool
 	passwords  int
 	questions  [][]string
 	out        bytes.Buffer
@@ -53,6 +57,25 @@ func (h *fakeHost) Password() (string, bool) {
 	h.passwords++
 	h.mu.Unlock()
 	return h.password, h.hasPassword
+}
+
+func (h *fakeHost) PrivateKey() (string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.keyAsks++
+	return h.privateKey, h.privateKey != ""
+}
+
+func (h *fakeHost) Passphrase(retry bool) (string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.retries = append(h.retries, retry)
+	if len(h.passphrases) == 0 {
+		return "", false
+	}
+	p := h.passphrases[0]
+	h.passphrases = h.passphrases[1:]
+	return p, true
 }
 
 func (h *fakeHost) Interactive(_, _ string, questions []string, _ []bool) ([]string, bool) {
@@ -92,14 +115,16 @@ func (h *fakeHost) output() string {
 
 // server is an SSH server on one side of a pipe.
 type server struct {
-	config    *ssh.ServerConfig
-	passwords []string
-	mu        sync.Mutex
-	pty       string
-	command   string
-	sizes     [][2]uint32
-	input     bytes.Buffer
-	inputSeen chan struct{}
+	config     *ssh.ServerConfig
+	authorized []ssh.PublicKey
+	keyLogins  int
+	passwords  []string
+	mu         sync.Mutex
+	pty        string
+	command    string
+	sizes      [][2]uint32
+	input      bytes.Buffer
+	inputSeen  chan struct{}
 }
 
 func (s *server) record(f func()) {
@@ -116,6 +141,17 @@ func newServer(t *testing.T, keys ...ssh.Signer) *server {
 			s.record(func() { s.passwords = append(s.passwords, string(pw)) })
 			if string(pw) == "Seepferdchen 7!" {
 				return nil, nil
+			}
+			return nil, errHostKeyRejected
+		},
+		PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			for _, k := range s.authorized {
+				if bytes.Equal(k.Marshal(), key.Marshal()) {
+					s.keyLogins++
+					return nil, nil
+				}
 			}
 			return nil, errHostKeyRejected
 		},

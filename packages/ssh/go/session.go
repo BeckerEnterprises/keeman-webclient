@@ -27,6 +27,12 @@ type Host interface {
 	HostKey(key ssh.PublicKey) bool
 	// Password returns the password; false stops the session.
 	Password() (string, bool)
+	// PrivateKey returns the stored private key (OpenSSH text); false or
+	// empty: none. Asked only after the host key check.
+	PrivateKey() (string, bool)
+	// Passphrase returns the passphrase of an encrypted private key; retry
+	// after a wrong one. False: go on without the key.
+	Passphrase(retry bool) (string, bool)
 	// Interactive answers keyboard-interactive questions; false stops.
 	Interactive(name, instruction string, questions []string, echos []bool) ([]string, bool)
 	// Banner shows the host's banner before the login.
@@ -45,6 +51,8 @@ type Options struct {
 	Cols, Rows        int
 	Command           string
 	HostKeyAlgorithms []string
+	// UseKey: try the entry's private key first (publickey).
+	UseKey bool
 }
 
 // Ways a session ends, as passed to Host.End.
@@ -105,7 +113,8 @@ func checkHostKey(key ssh.PublicKey) error {
 }
 
 // clientConfig builds the configuration: secure algorithms of x/crypto
-// without SHA-1, password first, then keyboard-interactive.
+// without SHA-1; the methods in the order given (key, password,
+// keyboard-interactive).
 func clientConfig(user string, algos []string, auth []ssh.AuthMethod, hostKey ssh.HostKeyCallback, banner ssh.BannerCallback) *ssh.ClientConfig {
 	supported := ssh.SupportedAlgorithms()
 	cfg := &ssh.ClientConfig{
@@ -236,7 +245,21 @@ func (s *Session) session() (string, string) {
 		return EndError, err.Error()
 	}
 	var rejected, cancelled atomic.Bool
-	auth := []ssh.AuthMethod{
+	var auth []ssh.AuthMethod
+	if s.opts.UseKey {
+		// Read once: the key and its passphrase are asked a single time.
+		var once sync.Once
+		var signers []ssh.Signer
+		auth = append(auth, ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+			once.Do(func() {
+				if signer := loginSigner(s.host); signer != nil {
+					signers = []ssh.Signer{signer}
+				}
+			})
+			return signers, nil
+		}))
+	}
+	auth = append(auth,
 		ssh.PasswordCallback(func() (string, error) {
 			pw, ok := s.host.Password()
 			if !ok {
@@ -253,7 +276,7 @@ func (s *Session) session() (string, string) {
 			}
 			return answers, nil
 		}),
-	}
+	)
 	hostKey := func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		if err := checkHostKey(key); err != nil {
 			rejected.Store(true)

@@ -67,6 +67,22 @@ func (h jsHost) Password() (string, bool) {
 	return r.String(), true
 }
 
+func (h jsHost) PrivateKey() (string, bool) {
+	r, ok := await(h.v.Call("privateKey"))
+	if !ok || r.Type() != js.TypeString {
+		return "", false
+	}
+	return r.String(), true
+}
+
+func (h jsHost) Passphrase(retry bool) (string, bool) {
+	r, ok := await(h.v.Call("passphrase", retry))
+	if !ok || r.Type() != js.TypeString {
+		return "", false
+	}
+	return r.String(), true
+}
+
 func (h jsHost) Interactive(name, instruction string, questions []string, echos []bool) ([]string, bool) {
 	qs := make([]any, len(questions))
 	es := make([]any, len(echos))
@@ -136,6 +152,7 @@ func start(_ js.Value, args []js.Value) any {
 		Rows:              intOf(o.Get("rows"), 24),
 		Command:           stringOf(o.Get("command")),
 		HostKeyAlgorithms: stringsOf(o.Get("hostKeyAlgorithms")),
+		UseKey:            o.Get("useKey").Type() == js.TypeBoolean && o.Get("useKey").Bool(),
 	}, jsHost{args[1]})
 	return js.ValueOf(map[string]any{
 		"feed": js.FuncOf(func(_ js.Value, a []js.Value) any {
@@ -167,9 +184,46 @@ func start(_ js.Value, args []js.Value) any {
 	})
 }
 
+func keyResult(info KeyInfo) map[string]any {
+	return map[string]any{
+		"ok":          true,
+		"privateKey":  info.PrivateKey,
+		"line":        info.Line,
+		"type":        info.Type,
+		"fingerprint": info.Fingerprint,
+	}
+}
+
+// generateKey(comment) returns a new Ed25519 key.
+func generateKey(_ js.Value, args []js.Value) any {
+	comment := ""
+	if len(args) > 0 {
+		comment = stringOf(args[0])
+	}
+	info, err := GenerateEd25519(comment)
+	if err != nil {
+		return js.ValueOf(map[string]any{"ok": false, "error": KeyInvalid})
+	}
+	return js.ValueOf(keyResult(info))
+}
+
+// inspectKey(text, passphrase, comment) checks a key for import.
+func inspectKey(_ js.Value, args []js.Value) any {
+	if len(args) < 3 {
+		return js.ValueOf(map[string]any{"ok": false, "error": KeyInvalid})
+	}
+	info, reason := InspectKey(stringOf(args[0]), stringOf(args[1]), stringOf(args[2]))
+	if reason != "" {
+		return js.ValueOf(map[string]any{"ok": false, "error": reason})
+	}
+	return js.ValueOf(keyResult(info))
+}
+
 func main() {
 	js.Global().Set("keemanSsh", js.ValueOf(map[string]any{
-		"start": js.FuncOf(start),
+		"start":       js.FuncOf(start),
+		"generateKey": js.FuncOf(generateKey),
+		"inspectKey":  js.FuncOf(inspectKey),
 	}))
 	select {}
 }
