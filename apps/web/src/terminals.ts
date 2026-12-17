@@ -1,11 +1,14 @@
 /**
- * SSH sessions with their terminals. Sessions, xterm.js instances
- * and passwords stay here, outside the reactive state; the store
- * `terminals` holds only what the panel shows.
+ * SSH sessions with their terminals. Sessions, xterm.js instances,
+ * passwords and private keys stay here, outside the reactive state; the
+ * store `terminals` holds only what the panel shows. A session can also
+ * install the entry's public key on the host.
  */
 import {
   ApiError,
+  authorizedKeyLine,
   SshSession,
+  sshKeyInfo,
   sshTarget,
   withHostKeys,
   type SshEnd,
@@ -17,6 +20,7 @@ import type { Terminal } from "@xterm/xterm";
 import { i18n } from "./i18n";
 import { useServices } from "./services";
 import { useTerminalsStore } from "./stores/terminals";
+import { useToastStore } from "./stores/toast";
 import { useVaultsStore } from "./stores/vaults";
 
 interface Live {
@@ -33,7 +37,8 @@ let nextId = 1;
 /** Raised by closing everything; an opening that started before is dropped. */
 let epoch = 0;
 
-function spawnSshWorker(): WorkerLike {
+/** A worker with the SSH core: one session, or one key to make or check. */
+export function spawnSshWorker(): WorkerLike {
   const worker = new Worker(
     new URL("./workers/ssh.worker.ts", import.meta.url),
     { type: "module" },
@@ -125,11 +130,16 @@ async function storeHostKey(
 export async function openTerminal(
   vaultId: string,
   entryId: string,
+  options: { install?: boolean } = {},
 ): Promise<void> {
   const store = useTerminalsStore();
   const detail = useVaultsStore().engine().entry(vaultId, entryId);
   const access = detail?.values.ssh;
   if (!detail || !access || access === "invalid") return;
+  // Installing: the line of the entry's key for authorized_keys.
+  const keyInfo = options.install ? sshKeyInfo(access.privateKey) : undefined;
+  if (options.install && !keyInfo) return;
+  const install = keyInfo ? authorizedKeyLine(keyInfo) : undefined;
   const username = detail.resolved.username.value;
   let password = detail.resolved.password.value;
   const writable = detail.summary.writable;
@@ -205,16 +215,27 @@ export async function openTerminal(
         store.update(id, { phase, end });
         if (!end) return;
         entry.answerHostKey?.(false);
-        // A shell that ended normally (exit, logout) closes its tab; any
-        // other end stays with its reason, so it can be read.
-        if (end.reason === "exited")
+        const done =
+          end.reason === "exited" &&
+          (install === undefined || (end.exitStatus ?? "0") === "0");
+        if (install !== undefined && done)
+          useToastStore().show("ssh.key.installed");
+        // A shell that ended normally (exit, logout) or a key installed
+        // closes its tab; any other end stays with its reason and the
+        // output, so it can be read.
+        if (done)
           queueMicrotask(() => {
             closeTerminal(id);
           });
+        else if (install !== undefined && end.reason === "exited")
+          terminal.write(
+            `\r\n\x1b[2m[${t("ssh.key.installFailed", { status: end.exitStatus ?? "?" })}]\x1b[0m\r\n`,
+          );
         else if (end.reason !== "closed") terminal.write(endLine(end));
       },
       passwordLabel: t("terminal.password"),
       passphraseLabel: t("terminal.passphrase"),
+      ...(install === undefined ? {} : { install }),
     });
     password = "";
     entry.session = session;
@@ -228,7 +249,9 @@ export async function openTerminal(
       session.resize(cols, rows);
     });
     terminal.writeln(
-      t("terminal.connecting", { target: sshTarget(access, username) }),
+      t(install === undefined ? "terminal.connecting" : "terminal.installing", {
+        target: sshTarget(access, username),
+      }),
     );
     session.start();
   };
@@ -250,7 +273,10 @@ export async function openTerminal(
 
   store.add({
     id,
-    title: sshTarget(access, username),
+    title:
+      install === undefined
+        ? sshTarget(access, username)
+        : t("ssh.key.installTitle", { target: sshTarget(access, username) }),
     vaultId,
     entryId,
     phase: "connecting",

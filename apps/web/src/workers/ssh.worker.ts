@@ -1,9 +1,10 @@
 /**
- * The SSH core (WebAssembly) for one session. It gets bytes of the relay and
- * answers to its questions from the page, never the access token; the page
- * terminates the worker when the session ends.
+ * The SSH core (WebAssembly) for one session, or for making or checking one
+ * private key. It gets bytes of the relay and answers to its questions from
+ * the page, never the access token; the page terminates the worker when the
+ * session ends or the key is done.
  */
-import type { SshStartOptions, ToSshWorker } from "@keeman/core";
+import type { SshKeyResult, SshStartOptions, ToSshWorker } from "@keeman/core";
 import "@keeman/ssh/wasm_exec.js";
 import wasmUrl from "@keeman/ssh/ssh.wasm?url";
 
@@ -29,6 +30,8 @@ const scope = self as unknown as {
   Go: new () => GoRuntime;
   keemanSsh?: {
     start(options: SshStartOptions, host: object): Controls;
+    generateKey(comment: string): SshKeyResult;
+    inspectKey(text: string, passphrase: string, comment: string): SshKeyResult;
   };
 };
 
@@ -75,6 +78,8 @@ async function start(options: SshStartOptions): Promise<void> {
     hostKey: (keyType: string, wire: Uint8Array) =>
       ask({ kind: "hostKey", keyType, wire }),
     password: () => ask({ kind: "password" }),
+    privateKey: () => ask({ kind: "privateKey" }),
+    passphrase: (retry: boolean) => ask({ kind: "passphrase", retry }),
     interactive: (
       name: string,
       instruction: string,
@@ -110,6 +115,20 @@ function handle(message: ToSshWorker): void {
     start(message.options).catch(() => {
       post({ type: "failed" });
     });
+    return;
+  }
+  if (message.type === "generateKey" || message.type === "inspectKey") {
+    core
+      .then((api) => {
+        const result =
+          message.type === "generateKey"
+            ? api.generateKey(message.comment)
+            : api.inspectKey(message.text, message.passphrase, message.comment);
+        post({ type: "key", result });
+      })
+      .catch(() => {
+        post({ type: "failed" });
+      });
     return;
   }
   if (!controls) {

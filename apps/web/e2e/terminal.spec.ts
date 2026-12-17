@@ -13,6 +13,7 @@ import {
   unlockViaUi,
 } from "./helpers";
 import { expect, test } from "./fixtures";
+import ssh2 from "ssh2";
 import {
   SSH_PASSWORD,
   SSH_USER,
@@ -20,6 +21,9 @@ import {
   testHostKey,
   type TestSshServer,
 } from "./ssh-server";
+
+// ssh2 is CommonJS: no named exports at run time.
+const { utils } = ssh2;
 
 let server: TestSshServer;
 
@@ -201,5 +205,118 @@ test.describe("SSH terminal", () => {
     await expect(page.getByTestId("terminal-host-key-fingerprint")).toHaveCount(
       0,
     );
+  });
+
+  test("generates a key, installs it on the host and then logs in with it", async ({
+    page,
+  }) => {
+    const { account, entryId } = await accountWithServer([server.hostKey]);
+    // What leaves the page, to look for the private key afterwards.
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      const body = request.postData();
+      if (body) sent.push(body);
+    });
+    page.on("websocket", (socket) => {
+      socket.on("framesent", (frame) => {
+        if (typeof frame.payload === "string") sent.push(frame.payload);
+      });
+    });
+    await loginViaUi(page, account);
+    await entryRow(page, "web01").click();
+    await page.getByTestId("detail-edit").click();
+    const editor = page.getByTestId("entry-editor");
+    await editor.getByTestId("editor-section").selectOption("ssh");
+    const section = editor.getByTestId("ssh-key");
+    await section.getByTestId("ssh-key-generate").click();
+    await expect(section.getByTestId("ssh-key-type")).toHaveText("ssh-ed25519");
+    const line = await section.getByTestId("ssh-key-line").textContent();
+    expect(line).toMatch(/^ssh-ed25519 AAAA\S+ keeman \d{4}-\d{2}-\d{2}$/);
+    await expect(section.getByTestId("ssh-key-fingerprint")).toHaveText(
+      /^SHA256:/,
+    );
+    // The private key never shows as text.
+    await expect(page.locator("body")).not.toContainText("PRIVATE KEY");
+    await editor.getByTestId("editor-save").click();
+
+    // Install: a login with the password and the fixed command.
+    await expect(page.getByTestId("detail-ssh-key")).toContainText(
+      "ssh-ed25519",
+    );
+    await page.getByTestId("detail-ssh-install").click();
+    await expect(page.getByTestId("toast")).toContainText(
+      "Schlüssel hinterlegt",
+    );
+    await expect(page.getByTestId("terminal-panel")).toHaveCount(0);
+    expect(server.passwords).toEqual([SSH_PASSWORD]);
+    expect(server.keyLogins()).toBe(0);
+    const [type = "", data = ""] = (line ?? "").split(" ");
+    expect(server.authorized).toEqual([`${type} ${data}`]);
+    expect(server.commands[0]).toContain("~/.ssh/authorized_keys");
+
+    // Connecting now logs in with the key, without the password.
+    await page.getByTestId("detail-ssh-connect").click();
+    const panel = page.getByTestId("terminal-panel");
+    await expect(panel.getByTestId("terminal-screen")).toContainText(
+      "Welcome to web01",
+    );
+    expect(server.keyLogins()).toBe(1);
+    expect(server.passwords).toEqual([SSH_PASSWORD]);
+    await panel.locator("[data-test^=terminal-close-]").click();
+
+    // The key is in the entry for other devices, and nowhere in the traffic.
+    await account.device.engine.pull(account.vaultId);
+    const ssh = account.device.engine.entry(account.vaultId, entryId)?.values
+      .ssh;
+    const privateKey = ssh && ssh !== "invalid" ? ssh.privateKey : "";
+    expect(privateKey).toContain("BEGIN OPENSSH PRIVATE KEY");
+    const body = privateKey.split("\n").slice(1, -1).join("");
+    for (const text of sent) {
+      expect(text).not.toContain("PRIVATE KEY");
+      expect(text).not.toContain(body.slice(40, 100));
+    }
+  });
+
+  test("imports an encrypted key with its passphrase and logs in with it", async ({
+    page,
+  }) => {
+    const pair = utils.generateKeyPairSync("ed25519", {
+      passphrase: "Seepferdchen",
+      cipher: "aes256-ctr",
+      comment: "laptop",
+    });
+    const [type = "", data = ""] = pair.public.split(" ");
+    server.authorized.push(`${type} ${data}`);
+    const { account } = await accountWithServer([server.hostKey]);
+    await loginViaUi(page, account);
+    await entryRow(page, "web01").click();
+    await page.getByTestId("detail-edit").click();
+    const editor = page.getByTestId("entry-editor");
+    await editor.getByTestId("editor-section").selectOption("ssh");
+    const section = editor.getByTestId("ssh-key");
+    await section.getByTestId("ssh-key-import").click();
+    await section.getByTestId("ssh-key-import-text").fill(pair.private);
+    await section.getByTestId("ssh-key-import-apply").click();
+    const passphrase = section.getByTestId("ssh-key-import-passphrase");
+    await expect(passphrase).toBeVisible();
+    await passphrase.fill("falsch");
+    await section.getByTestId("ssh-key-import-apply").click();
+    await expect(section.getByTestId("ssh-key-error")).toHaveText(
+      "Die Passphrase passt nicht.",
+    );
+    await passphrase.fill("Seepferdchen");
+    await section.getByTestId("ssh-key-import-apply").click();
+    // Stored decrypted, with the comment of the file where it is readable.
+    await expect(section.getByTestId("ssh-key-line")).toHaveText(
+      new RegExp(`^${type} ${data.replaceAll("+", "\\+")}`),
+    );
+    await editor.getByTestId("editor-save").click();
+
+    await page.getByTestId("detail-ssh-connect").click();
+    await expect(page.getByTestId("terminal-screen")).toContainText(
+      "Welcome to web01",
+    );
+    expect(server.keyLogins()).toBe(1);
+    expect(server.passwords).toEqual([]);
   });
 });

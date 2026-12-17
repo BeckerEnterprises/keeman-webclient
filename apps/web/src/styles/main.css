@@ -1822,6 +1822,42 @@ img.icon-custom {
   padding: 0.5rem 0.75rem;
 }
 
+.ssh-key {
+  /* A fieldset is never narrower than its content by default. */
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+
+.ssh-key-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ssh-block-key .mono {
+  overflow-wrap: anywhere;
+}
+
+.ssh-key-line {
+  display: block;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.ssh-block-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .ssh-key-list {
   list-style: none;
   margin: 0;

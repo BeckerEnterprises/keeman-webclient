@@ -85,6 +85,7 @@ test.describe("SSH access", () => {
       port: 2222,
       path: "/var/www",
       hostKeys: [],
+      privateKey: "",
     });
   });
 

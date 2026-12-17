@@ -4,6 +4,7 @@
  * entry's own; host, port and directory belong to the SSH access. Pasting
  * `user@host:port` or an `ssh://` URI into the host fills in the fields.
  * Trusted host keys can be pasted from `ssh-keyscan` or `known_hosts`.
+ * The access may have its own private key for the login.
  */
 import {
   hostKeyFingerprint,
@@ -20,6 +21,7 @@ import { computed, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../ui/AppIcon";
 import GeneratorPanel from "./GeneratorPanel.vue";
+import SshKeySection from "./SshKeySection.vue";
 
 const ssh = defineModel<SshValue>({ required: true });
 const username = defineModel<string>("username", { required: true });
@@ -64,7 +66,8 @@ function update(change: Partial<SshAccess>): void {
   const empty =
     next.host.trim() === "" &&
     next.port === SSH_DEFAULT_PORT &&
-    next.path === "";
+    next.path === "" &&
+    next.privateKey === "";
   ssh.value = empty ? (props.stored === "invalid" ? "invalid" : null) : next;
 }
 
@@ -377,6 +380,11 @@ const hostProblem = computed(() =>
       </p>
       <p class="muted small-text">{{ t("ssh.hostKeys.hint") }}</p>
     </fieldset>
+    <SshKeySection
+      v-if="ssh !== 'invalid'"
+      :model-value="current.privateKey"
+      @update:model-value="(value) => update({ privateKey: value })"
+    />
     <div v-if="ssh !== null">
       <button
         type="button"

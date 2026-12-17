@@ -448,6 +448,42 @@ export default {
       full: "Mehr als 8 Schlüssel gehen nicht.",
       hint: "Am sichersten trägst du den Schlüssel vor der ersten Verbindung hier ein, etwa aus „ssh-keyscan -p <port> <host>“ auf einem Rechner, dem du vertraust.",
     },
+    key: {
+      label: "Anmeldung per Schlüssel",
+      none: "Kein Schlüssel: Die Anmeldung geht per Passwort.",
+      generate: "Schlüssel erzeugen",
+      import: "Schlüssel importieren…",
+      importText: "Privater Schlüssel",
+      importPlaceholder:
+        "-----BEGIN OPENSSH PRIVATE KEY----- (auch PEM oder PKCS#8)",
+      importFile: "Aus Datei laden…",
+      importApply: "Übernehmen",
+      passphrase: "Passphrase des Schlüssels",
+      publicLine: "Für ~/.ssh/authorized_keys auf dem Server:",
+      copyLine: "Öffentlichen Schlüssel kopieren",
+      copyPrivate: "Privaten Schlüssel kopieren",
+      remove: "Schlüssel entfernen",
+      encrypted:
+        "Der Schlüssel ist mit einer Passphrase geschützt; KeeMan versucht dafür zuerst das Passwort des Eintrags.",
+      working: "Einen Moment…",
+      hint: "Der private Schlüssel wird nur im Browser erzeugt und verschlüsselt im Eintrag gespeichert; der KeeMan-Server bekommt ihn nie.",
+      withKey: "mit Schlüssel",
+      install: "Schlüssel auf dem Server hinterlegen",
+      installTitle: "Schlüssel → {target}",
+      installed:
+        "Schlüssel hinterlegt. Die nächste Anmeldung geht per Schlüssel.",
+      installFailed:
+        "Schlüssel nicht hinterlegt (Status {status}). Die Ausgabe oben nennt den Grund.",
+      errors: {
+        invalid:
+          "Das ist kein lesbarer privater Schlüssel (OpenSSH, PEM oder PKCS#8, höchstens 16 KiB).",
+        passphrase: "Die Passphrase passt nicht.",
+        unsupported:
+          "Dieser Schlüsseltyp wird nicht unterstützt: nur Ed25519, ECDSA (P-256, P-384, P-521) und RSA ab 2048 Bit.",
+        failed:
+          "Der SSH-Kern ließ sich nicht laden. Bitte die Seite neu laden.",
+      },
+    },
   },
   terminal: {
     label: "Terminals",
@@ -457,6 +493,7 @@ export default {
     expand: "Terminal ausklappen",
     reconnect: "Erneut verbinden",
     connecting: "Verbinde mit {target} …",
+    installing: "Hinterlege den Schlüssel auf {target} …",
     password: "Passwort",
     passphrase: "Passphrase des Schlüssels",
     phase: {
@@ -606,6 +643,8 @@ export default {
       ssh_port_invalid: "Der Port muss eine Zahl von 1 bis 65535 sein.",
       ssh_path_invalid:
         "Das Verzeichnis darf höchstens 4096 Zeichen lang sein und keine Steuerzeichen enthalten.",
+      ssh_key_invalid:
+        "Der private Schlüssel ist ungültig. Bitte neu erzeugen, importieren oder entfernen.",
     },
   },
   totpEditor: {

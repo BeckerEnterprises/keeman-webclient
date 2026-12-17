@@ -440,6 +440,40 @@ const en: typeof de = {
       full: "More than 8 keys are not possible.",
       hint: "It is safest to add the key here before the first connection, for example from “ssh-keyscan -p <port> <host>” on a computer you trust.",
     },
+    key: {
+      label: "Login with a key",
+      none: "No key: the login uses the password.",
+      generate: "Generate key",
+      import: "Import key…",
+      importText: "Private key",
+      importPlaceholder:
+        "-----BEGIN OPENSSH PRIVATE KEY----- (PEM or PKCS#8 too)",
+      importFile: "Load from file…",
+      importApply: "Apply",
+      passphrase: "Passphrase of the key",
+      publicLine: "For ~/.ssh/authorized_keys on the server:",
+      copyLine: "Copy public key",
+      copyPrivate: "Copy private key",
+      remove: "Remove key",
+      encrypted:
+        "The key is protected with a passphrase; KeeMan tries the entry's password for it first.",
+      working: "One moment…",
+      hint: "The private key is made only in the browser and stored encrypted in the entry; the KeeMan server never gets it.",
+      withKey: "with key",
+      install: "Install key on the server",
+      installTitle: "Key → {target}",
+      installed: "Key installed. The next login uses the key.",
+      installFailed:
+        "Key not installed (status {status}). The output above says why.",
+      errors: {
+        invalid:
+          "This is no readable private key (OpenSSH, PEM or PKCS#8, at most 16 KiB).",
+        passphrase: "The passphrase does not fit.",
+        unsupported:
+          "This key type is not supported: only Ed25519, ECDSA (P-256, P-384, P-521) and RSA from 2048 bits.",
+        failed: "The SSH core could not be loaded. Please reload the page.",
+      },
+    },
   },
   terminal: {
     label: "Terminals",
@@ -449,6 +483,7 @@ const en: typeof de = {
     expand: "Expand terminal",
     reconnect: "Connect again",
     connecting: "Connecting to {target} …",
+    installing: "Installing the key on {target} …",
     password: "Password",
     passphrase: "Passphrase of the key",
     phase: {
@@ -594,6 +629,8 @@ const en: typeof de = {
       ssh_port_invalid: "The port must be a number from 1 to 65535.",
       ssh_path_invalid:
         "The directory may be at most 4096 characters long and must not contain control characters.",
+      ssh_key_invalid:
+        "The private key is invalid. Generate or import a new one, or remove it.",
     },
   },
   totpEditor: {
