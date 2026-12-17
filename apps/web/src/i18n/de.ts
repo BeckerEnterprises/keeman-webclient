@@ -1269,6 +1269,9 @@ export default {
     later: "Später",
     tree: "Stand nicht bestätigt",
   },
+  codeInput: {
+    digit: "Ziffer {n} von {of}",
+  },
   qrInput: {
     file: "QR-Code aus Bild",
     hint: "Bilddatei wählen, hierher ziehen oder mit Strg+V einfügen.",

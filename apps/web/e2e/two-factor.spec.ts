@@ -5,10 +5,13 @@
  */
 import type { Page } from "@playwright/test";
 import {
+  codeDigits,
   createAccount,
   enableTotpViaNode,
+  fillCode,
   loginViaUi,
   openAccount,
+  pasteCode,
   resetTwoFactor,
   totpCodes,
   type TestAccount,
@@ -54,12 +57,15 @@ test.describe("two-factor login", () => {
     ).replace(/\s/g, "");
     expect(secret).toMatch(/^[A-Z2-7]{32}$/);
     guard.secrets.push(secret);
-    await page.getByTestId("totp-enable-code").fill("000000");
-    await page.getByTestId("totp-enable").click();
+    // Six digits are checked at once, without a click.
+    await fillCode(page, "totp-enable-code", "000000");
     await expect(page.getByTestId("error")).toContainText("nicht akzeptiert");
+    const digits = codeDigits(page, "totp-enable-code");
+    await expect(digits.first()).toBeFocused();
+    for (const digit of await digits.all()) await expect(digit).toHaveValue("");
+    // Typed digit by digit.
     const { code } = await totpCodes(secret);
-    await page.getByTestId("totp-enable-code").fill(code);
-    await page.getByTestId("totp-enable").click();
+    await page.keyboard.type(code);
     const items = page.getByTestId("backup-code-item");
     await expect(items).toHaveCount(10);
     const codes = (await items.allTextContents()).map((c) =>
@@ -72,15 +78,18 @@ test.describe("two-factor login", () => {
     // Login with the next code; the same code a second time is a replay.
     await logout(page);
     await submitCredentials(page, account);
+    // Pasted into the first field: all fields fill and it is checked.
     const { next } = await totpCodes(secret);
-    await page.getByTestId("totp-code").fill(next);
-    await page.getByTestId("second-factor-submit").click();
+    await pasteCode(page, "totp-code", next);
     await expect(page.getByTestId("main-view")).toBeVisible();
 
     await logout(page);
     await submitCredentials(page, account);
-    await page.getByTestId("totp-code").fill(next);
+    // An incomplete code is no attempt.
+    await fillCode(page, "totp-code", next.slice(0, 5));
     await page.getByTestId("second-factor-submit").click();
+    await expect(page.getByTestId("error")).toHaveCount(0);
+    await fillCode(page, "totp-code", next);
     await expect(page.getByTestId("error")).toContainText("nicht akzeptiert");
     // A backup code completes the same challenge.
     await page.getByTestId("use-backup-code").click();

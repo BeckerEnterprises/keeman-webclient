@@ -1239,6 +1239,9 @@ const en: typeof de = {
     later: "Later",
     tree: "State not confirmed",
   },
+  codeInput: {
+    digit: "Digit {n} of {of}",
+  },
   qrInput: {
     file: "QR code from image",
     hint: "Choose an image file, drag it here or paste it with Ctrl+V.",

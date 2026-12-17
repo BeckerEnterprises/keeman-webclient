@@ -1737,3 +1737,17 @@ img.icon-custom {
   gap: 0.5rem;
   overflow-wrap: anywhere;
 }
+
+/* One-time code as single digit fields */
+.code-input {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.code-input input {
+  width: 2.75rem;
+  height: 3rem;
+  padding: 0;
+  text-align: center;
+  font-size: 1.4rem;
+}

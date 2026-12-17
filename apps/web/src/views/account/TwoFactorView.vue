@@ -17,6 +17,7 @@ import {
 import { useI18n } from "vue-i18n";
 import { onBeforeRouteLeave } from "vue-router";
 import BackupCodesPanel from "../../components/BackupCodesPanel.vue";
+import CodeInput from "../../components/CodeInput.vue";
 import ErrorNotice from "../../components/ErrorNotice.vue";
 import PasswordInput from "../../components/PasswordInput.vue";
 import { deviceName } from "../../device";
@@ -51,6 +52,7 @@ const done = ref<string>();
  */
 const setup = shallowRef<TotpSetup>();
 const totpCode = ref("");
+const codeInput = ref<InstanceType<typeof CodeInput>>();
 const qr = ref<HTMLCanvasElement>();
 /** Backup codes shown once; leaving is caught until they are saved. */
 const codes = ref<string[]>();
@@ -146,11 +148,15 @@ async function confirm(): Promise<void> {
 
 async function enableTotp(): Promise<void> {
   const current = setup.value;
-  if (!current) return;
+  if (!current || busy.value) return;
   const code = totpCode.value;
-  totpCode.value = "";
+  if (!/^\d{6}$/.test(code)) {
+    codeInput.value?.focus();
+    return;
+  }
   busy.value = true;
   error.value = undefined;
+  let failed = false;
   try {
     codes.value = await current.enable(code);
     setup.value = undefined;
@@ -158,11 +164,14 @@ async function enableTotp(): Promise<void> {
     await load();
   } catch (caught) {
     error.value = toUiError(caught);
+    failed = true;
     // The setup ended (time out, too many wrong codes): start again.
     if (error.value.key === "challenge_invalid") setup.value = undefined;
   } finally {
+    totpCode.value = "";
     busy.value = false;
   }
+  if (failed) codeInput.value?.focus();
 }
 
 function codesSaved(): void {
@@ -215,20 +224,14 @@ onBeforeUnmount(() => {
         {{ secretGroups }}
       </p>
       <form class="form" @submit.prevent="enableTotp">
-        <div class="field">
-          <label for="totp-enable-code">{{ t("twoFactor.codeLabel") }}</label>
-          <input
-            id="totp-enable-code"
-            v-model="totpCode"
-            class="mono"
-            autocomplete="one-time-code"
-            inputmode="numeric"
-            pattern="[0-9]{6}"
-            maxlength="6"
-            required
-            data-test="totp-enable-code"
-          />
-        </div>
+        <CodeInput
+          ref="codeInput"
+          v-model="totpCode"
+          :label="t('twoFactor.codeLabel')"
+          :disabled="busy"
+          test="totp-enable-code"
+          @complete="enableTotp"
+        />
         <ErrorNotice :error="error" />
         <div class="actions">
           <button type="submit" :disabled="busy" data-test="totp-enable">

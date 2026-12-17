@@ -9,6 +9,7 @@ import {
   createAccountWithVault,
   enableTotpViaNode,
   entryRow,
+  fillCode,
   nodeAccount,
   nodeEntry,
   openVault,
@@ -126,8 +127,7 @@ test.describe("recovery", () => {
     await page.getByTestId("recover-start").click();
     await expect(page.getByTestId("second-factor")).toBeVisible();
     const { next } = await totpCodes(account.totpSecret ?? "");
-    await page.getByTestId("totp-code").fill(next);
-    await page.getByTestId("second-factor-submit").click();
+    await fillCode(page, "totp-code", next);
     const newPassword = strongPassword();
     guard.secrets.push(newPassword);
     await finishRecovery(page, newPassword);

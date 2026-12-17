@@ -388,3 +388,41 @@ export async function customIconSources(
       ),
     );
 }
+
+/** The digit fields of a one-time code input. */
+export function codeDigits(page: Page, testId: string): Locator {
+  return page.getByTestId(testId).getByTestId("code-digit");
+}
+
+/** A one-time code as autofill puts it in: all digits into the first field. */
+export async function fillCode(
+  page: Page,
+  testId: string,
+  code: string,
+): Promise<void> {
+  await codeDigits(page, testId).first().fill(code);
+}
+
+/**
+ * A real paste of the code into the first field: cut from a scratch field,
+ * pasted with the keyboard (a synthetic paste carries no data in Firefox).
+ */
+export async function pasteCode(
+  page: Page,
+  testId: string,
+  code: string,
+): Promise<void> {
+  await page.evaluate((text) => {
+    const scratch = document.createElement("textarea");
+    scratch.id = "e2e-clipboard";
+    scratch.value = text;
+    document.body.append(scratch);
+  }, code);
+  const scratch = page.locator("#e2e-clipboard");
+  await scratch.focus();
+  await scratch.press("ControlOrMeta+A");
+  await scratch.press("ControlOrMeta+X");
+  await page.evaluate(() => document.getElementById("e2e-clipboard")?.remove());
+  await codeDigits(page, testId).first().click();
+  await page.keyboard.press("ControlOrMeta+V");
+}

@@ -10,6 +10,7 @@ import { computed, nextTick, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { toUiError, type UiError } from "../errors";
 import { WebauthnError, webauthnSupported } from "../webauthn";
+import CodeInput from "./CodeInput.vue";
 import ErrorNotice from "./ErrorNotice.vue";
 
 type Mode = "totp" | "backup" | "passkey";
@@ -37,10 +38,12 @@ const code = ref("");
 const busy = ref(false);
 const error = ref<UiError>();
 const input = ref<HTMLInputElement>();
+const codeInput = ref<InstanceType<typeof CodeInput>>();
 
 async function focus(): Promise<void> {
   await nextTick();
-  input.value?.focus();
+  if (mode.value === "totp") codeInput.value?.focus();
+  else input.value?.focus();
 }
 
 /**
@@ -68,22 +71,31 @@ onMounted(() => {
 async function attempt(run: () => Promise<void>): Promise<void> {
   busy.value = true;
   error.value = undefined;
+  let failed = false;
   try {
     await run();
   } catch (caught) {
     error.value = toUiError(caught);
-    await focus();
+    code.value = "";
+    failed = true;
   } finally {
     busy.value = false;
   }
+  // After busy: the fields are enabled again.
+  if (failed) await focus();
 }
 
+/** A backup code leaves its field at once; a TOTP code stays while checked. */
 async function submit(): Promise<void> {
   const value = code.value;
-  code.value = "";
-  await attempt(() =>
-    mode.value === "backup" ? props.backupCode(value) : props.totp(value),
-  );
+  const backup = mode.value === "backup";
+  // An incomplete TOTP code is no attempt (attempts count towards the lock).
+  if (!backup && !/^\d{6}$/.test(value)) {
+    await focus();
+    return;
+  }
+  if (backup) code.value = "";
+  await attempt(() => (backup ? props.backupCode(value) : props.totp(value)));
 }
 
 async function choose(next: Mode): Promise<void> {
@@ -110,28 +122,20 @@ async function choose(next: Mode): Promise<void> {
       </button>
     </template>
     <form v-else class="form" @submit.prevent="submit">
-      <div class="field">
+      <CodeInput
+        v-if="mode === 'totp'"
+        ref="codeInput"
+        v-model="code"
+        :label="t('secondFactor.totpLabel')"
+        :disabled="busy"
+        test="totp-code"
+        @complete="submit"
+      />
+      <div v-else class="field">
         <label for="second-factor-code">{{
-          mode === "totp"
-            ? t("secondFactor.totpLabel")
-            : t("secondFactor.backupLabel")
+          t("secondFactor.backupLabel")
         }}</label>
         <input
-          v-if="mode === 'totp'"
-          id="second-factor-code"
-          ref="input"
-          v-model="code"
-          class="mono"
-          name="one-time-code"
-          autocomplete="one-time-code"
-          inputmode="numeric"
-          pattern="[0-9]{6}"
-          maxlength="6"
-          required
-          data-test="totp-code"
-        />
-        <input
-          v-else
           id="second-factor-code"
           ref="input"
           v-model="code"
