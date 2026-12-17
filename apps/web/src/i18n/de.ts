@@ -469,6 +469,8 @@ export default {
       hint: "Der private Schlüssel wird nur im Browser erzeugt und verschlüsselt im Eintrag gespeichert; der KeeMan-Server bekommt ihn nie.",
       withKey: "mit Schlüssel",
       install: "Schlüssel auf dem Server hinterlegen",
+      saveFirst:
+        "Zum Hinterlegen erst speichern: Es nutzt Zugang, Benutzer und Passwort, wie sie gespeichert sind.",
       installTitle: "Schlüssel → {target}",
       installed:
         "Schlüssel hinterlegt. Die nächste Anmeldung geht per Schlüssel.",

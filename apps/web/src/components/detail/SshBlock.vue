@@ -2,19 +2,19 @@
 /**
  * The SSH access of an entry: target and directory, the `ssh` command to
  * copy and, with the relay of the server, "Connect". With a private key:
- * its type and fingerprint, the line for `authorized_keys` to copy and
- * "Install key on the server". The login name is the entry's username as
- * resolved for display. The private key itself never shows.
+ * its type and the line for `authorized_keys`, shortened to one line, to
+ * copy; installing it on the host is up to the editor. The login name is
+ * the entry's username as resolved for display. The private key itself
+ * never shows.
  */
 import {
   authorizedKeyLine,
-  hostKeyFingerprint,
   sshCommand,
   sshKeyInfo,
   sshTarget,
   type SshValue,
 } from "@keeman/core";
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { copySecret } from "../../clipboard";
 import { useSessionStore } from "../../stores/session";
@@ -50,26 +50,10 @@ const key = computed(() =>
     ? sshKeyInfo(access.value.privateKey)
     : undefined,
 );
-const fingerprint = ref<string>();
-watch(
-  key,
-  async (value) => {
-    fingerprint.value = value
-      ? await hostKeyFingerprint({ type: value.type, wire: value.wire })
-      : undefined;
-  },
-  { immediate: true },
-);
+const line = computed(() => (key.value ? authorizedKeyLine(key.value) : ""));
 
 async function copyLine(): Promise<void> {
-  if (key.value) await copySecret(authorizedKeyLine(key.value), null);
-}
-
-function install(): void {
-  if (props.entry)
-    void openTerminal(props.entry.vaultId, props.entry.entryId, {
-      install: true,
-    });
+  if (line.value !== "") await copySecret(line.value, null);
 }
 
 async function copy(): Promise<void> {
@@ -130,28 +114,27 @@ async function copy(): Promise<void> {
         class="ssh-block-key"
         :data-test="test ? `${test}-key` : undefined"
       >
-        <span class="muted small-text">{{ t("ssh.key.label") }}:</span>
-        <span class="small-text">{{ key.type }}</span>
-        <span class="mono small-text">{{ fingerprint ?? "…" }}</span>
-        <button
-          type="button"
-          class="icon-button"
-          :aria-label="t('ssh.key.copyLine')"
-          :title="t('ssh.key.copyLine')"
-          :data-test="test ? `${test}-copy-line` : undefined"
-          @click="copyLine"
+        <span class="muted small-text"
+          >{{ t("ssh.key.label") }}: {{ key.type }}</span
         >
-          <AppIcon ui="copy" />
-        </button>
-        <button
-          v-if="canConnect"
-          type="button"
-          class="secondary small"
-          :data-test="test ? `${test}-install` : undefined"
-          @click="install"
-        >
-          {{ t("ssh.key.install") }}
-        </button>
+        <span class="ssh-block-line">
+          <span
+            class="mono small-text ssh-block-line-text"
+            :title="line"
+            :data-test="test ? `${test}-line` : undefined"
+            >{{ line }}</span
+          >
+          <button
+            type="button"
+            class="icon-button"
+            :aria-label="t('ssh.key.copyLine')"
+            :title="t('ssh.key.copyLine')"
+            :data-test="test ? `${test}-copy-line` : undefined"
+            @click="copyLine"
+          >
+            <AppIcon ui="copy" />
+          </button>
+        </span>
       </dd>
     </template>
     <dd

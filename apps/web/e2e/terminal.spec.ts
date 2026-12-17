@@ -237,16 +237,26 @@ test.describe("SSH terminal", () => {
     );
     // The private key never shows as text.
     await expect(page.locator("body")).not.toContainText("PRIVATE KEY");
+    // Installing uses the stored access: first save.
+    await expect(section.getByTestId("ssh-key-install")).toBeDisabled();
+    await expect(section.getByTestId("ssh-key-save-first")).toBeVisible();
     await editor.getByTestId("editor-save").click();
 
-    // Install: a login with the password and the fixed command.
+    // The detail shows the line to copy, installing is up to the editor.
     await expect(page.getByTestId("detail-ssh-key")).toContainText(
       "ssh-ed25519",
     );
-    await page.getByTestId("detail-ssh-install").click();
+    await expect(page.getByTestId("detail-ssh-line")).toHaveText(line ?? "");
+    await expect(page.getByTestId("detail-ssh-install")).toHaveCount(0);
+
+    // Install: a login with the password and the fixed command.
+    await page.getByTestId("detail-edit").click();
+    await editor.getByTestId("editor-section").selectOption("ssh");
+    await section.getByTestId("ssh-key-install").click();
     await expect(page.getByTestId("toast")).toContainText(
       "Schlüssel hinterlegt",
     );
+    await editor.getByTestId("editor-cancel").click();
     await expect(page.getByTestId("terminal-panel")).toHaveCount(0);
     expect(server.passwords).toEqual([SSH_PASSWORD]);
     expect(server.keyLogins()).toBe(0);

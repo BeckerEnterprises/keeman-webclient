@@ -104,6 +104,13 @@ const opened = props.entryId
 base = opened?.base;
 const original: EntryDraft = opened?.draft ?? emptyDraft();
 const draft = ref<EntryDraft>(copyDraft(original));
+/** SSH access, user and password as stored: what installing a key uses. */
+const sshSaved = computed(
+  () =>
+    JSON.stringify(draft.value.ssh) === JSON.stringify(original.ssh) &&
+    draft.value.username === original.username &&
+    draft.value.password === original.password,
+);
 const showPassword = ref(false);
 const shownFields = ref(new Set<number>());
 const generator = ref(false);
@@ -438,6 +445,8 @@ const otpProblem = computed(() => {
       v-model:password="draft.password"
       :stored="original.ssh"
       :problems="sshProblems"
+      :entry="props.entryId ? { vaultId, entryId: props.entryId } : undefined"
+      :ssh-saved="sshSaved"
     />
 
     <div

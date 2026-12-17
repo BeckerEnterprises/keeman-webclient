@@ -461,6 +461,8 @@ const en: typeof de = {
       hint: "The private key is made only in the browser and stored encrypted in the entry; the KeeMan server never gets it.",
       withKey: "with key",
       install: "Install key on the server",
+      saveFirst:
+        "Save first to install: installing uses the access, user and password as stored.",
       installTitle: "Key → {target}",
       installed: "Key installed. The next login uses the key.",
       installFailed:

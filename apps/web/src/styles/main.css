@@ -1838,10 +1838,6 @@ img.icon-custom {
   overflow-wrap: anywhere;
 }
 
-.ssh-block-key .mono {
-  overflow-wrap: anywhere;
-}
-
 .ssh-key-line {
   display: block;
   padding: 0.35rem 0.5rem;
@@ -1851,11 +1847,32 @@ img.icon-custom {
   overflow-wrap: anywhere;
 }
 
-.ssh-block-key {
+/* A grid item: it may get narrower than the key line. */
+.ssh-block {
+  min-width: 0;
+}
+
+.secret-value dd.ssh-block-key {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+/* The line for authorized_keys on one row with its copy button. */
+.ssh-block-line {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.ssh-block-line-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .ssh-key-list {

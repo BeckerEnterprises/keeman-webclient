@@ -2,8 +2,8 @@
 /**
  * The private key of an SSH access in the editor: make one (Ed25519) or
  * import one, copy the line for `authorized_keys` or the private key,
- * remove it. The SSH core makes and checks keys in a worker of its own;
- * the private key never shows as text.
+ * remove it, and install a saved key on the host. The SSH core makes and
+ * checks keys in a worker of its own; the private key never shows as text.
  */
 import {
   authorizedKeyLine,
@@ -19,10 +19,16 @@ import { computed, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { copySecret } from "../../clipboard";
 import { useSessionStore } from "../../stores/session";
-import { spawnSshWorker } from "../../terminals";
+import { openTerminal, spawnSshWorker } from "../../terminals";
 import AppIcon from "../ui/AppIcon";
 
 const key = defineModel<string>({ required: true });
+const props = defineProps<{
+  /** The stored entry, when editing one. */
+  entry?: { vaultId: string; entryId: string };
+  /** The access is saved as shown: installing uses the stored values. */
+  saved: boolean;
+}>();
 const { t } = useI18n();
 const session = useSessionStore();
 const ids = { text: useId(), passphrase: useId(), file: useId() };
@@ -140,6 +146,18 @@ async function copyPrivate(): Promise<void> {
   await copySecret(key.value, session.lockPolicy.clipboardClearSeconds);
 }
 
+/** With the relay, for a stored entry. */
+const canInstall = computed(
+  () => session.sshRelay && props.entry !== undefined,
+);
+
+function install(): void {
+  if (props.entry && props.saved)
+    void openTerminal(props.entry.vaultId, props.entry.entryId, {
+      install: true,
+    });
+}
+
 function remove(): void {
   key.value = "";
   error.value = undefined;
@@ -158,6 +176,13 @@ function remove(): void {
       </p>
       <p v-if="info.encrypted" class="muted small-text">
         {{ t("ssh.key.encrypted") }}
+      </p>
+      <p
+        v-if="canInstall && !saved"
+        class="muted small-text"
+        data-test="ssh-key-save-first"
+      >
+        {{ t("ssh.key.saveFirst") }}
       </p>
       <div class="field">
         <span class="small-text muted">{{ t("ssh.key.publicLine") }}</span>
@@ -181,6 +206,17 @@ function remove(): void {
           @click="copyPrivate"
         >
           <AppIcon ui="copy" /> {{ t("ssh.key.copyPrivate") }}
+        </button>
+        <button
+          v-if="canInstall"
+          type="button"
+          class="secondary small"
+          :disabled="!saved"
+          :title="saved ? undefined : t('ssh.key.saveFirst')"
+          data-test="ssh-key-install"
+          @click="install"
+        >
+          <AppIcon ui="terminal" /> {{ t("ssh.key.install") }}
         </button>
         <button
           type="button"

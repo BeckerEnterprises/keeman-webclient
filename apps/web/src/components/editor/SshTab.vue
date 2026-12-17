@@ -30,6 +30,10 @@ const props = defineProps<{
   /** The stored value: an invalid one stays until replaced or removed. */
   stored: SshValue;
   problems: readonly SshProblemKind[];
+  /** The stored entry, when editing one: its key can be installed. */
+  entry?: { vaultId: string; entryId: string };
+  /** No unsaved change to the access, user or password. */
+  sshSaved?: boolean;
 }>();
 const { t } = useI18n();
 const ids = {
@@ -383,6 +387,8 @@ const hostProblem = computed(() =>
     <SshKeySection
       v-if="ssh !== 'invalid'"
       :model-value="current.privateKey"
+      :entry="entry"
+      :saved="sshSaved === true"
       @update:model-value="(value) => update({ privateKey: value })"
     />
     <div v-if="ssh !== null">
