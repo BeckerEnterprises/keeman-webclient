@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import ErrorNotice from "../components/ErrorNotice.vue";
 import PasswordInput from "../components/PasswordInput.vue";
@@ -14,6 +14,7 @@ const email = ref("");
 const password = ref<PasswordField>();
 const busy = ref(false);
 const error = ref<UiError>();
+const forgotHint = useId();
 
 async function submit(): Promise<void> {
   const secret = password.value?.value() ?? "";
@@ -81,10 +82,14 @@ async function submit(): Promise<void> {
         {{ busy ? t("login.busy") : t("login.submit") }}
       </button>
     </form>
-    <p v-if="!session.secondFactor">
-      <RouterLink to="/recover" data-test="to-recover">{{
-        t("login.forgot")
-      }}</RouterLink>
+    <p v-if="!session.secondFactor" class="link-with-hint">
+      <RouterLink
+        to="/recover"
+        :aria-describedby="forgotHint"
+        data-test="to-recover"
+        >{{ t("login.forgot") }}</RouterLink
+      >
+      <small :id="forgotHint">{{ t("login.forgotHint") }}</small>
     </p>
     <p v-if="!session.secondFactor">
       <RouterLink to="/register">{{ t("login.toRegister") }}</RouterLink>

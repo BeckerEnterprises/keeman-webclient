@@ -75,7 +75,8 @@ export default {
     busy: "Anmeldung läuft…",
     toRegister: "Neues Konto mit Einladung anlegen",
     expired: "Die Sitzung ist abgelaufen. Bitte erneut anmelden.",
-    forgot: "Master-Passwort vergessen? Mit dem Recovery Key wiederherstellen",
+    forgot: "Master-Passwort vergessen?",
+    forgotHint: "Mit dem Recovery Key wiederherstellen",
   },
   secondFactor: {
     title: "Zweiter Faktor",

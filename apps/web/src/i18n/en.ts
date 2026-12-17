@@ -74,7 +74,8 @@ const en: typeof de = {
     busy: "Logging in…",
     toRegister: "Create a new account with an invitation",
     expired: "The session has expired. Please log in again.",
-    forgot: "Forgot your master password? Recover with the recovery key",
+    forgot: "Forgot your master password?",
+    forgotHint: "Recover with the recovery key",
   },
   secondFactor: {
     title: "Second factor",
