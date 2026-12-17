@@ -131,8 +131,8 @@ export default {
     submit: "Entsperren",
     busy: "Entsperre…",
     logout: "Abmelden",
-    forgot:
-      "Master-Passwort vergessen? Abmelden und mit dem Recovery Key wiederherstellen",
+    forgot: "Master-Passwort vergessen?",
+    forgotHint: "Abmelden und mit dem Recovery Key wiederherstellen",
   },
   recover: {
     title: "Konto wiederherstellen",

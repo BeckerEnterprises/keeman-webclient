@@ -10,6 +10,7 @@ import {
   enableTotpViaNode,
   entryRow,
   fillCode,
+  loginViaUi,
   nodeAccount,
   nodeEntry,
   openVault,
@@ -47,6 +48,28 @@ async function finishRecovery(page: Page, password: string): Promise<string> {
 }
 
 test.describe("recovery", () => {
+  test("login and lock screens name the recovery key below the link", async ({
+    page,
+  }) => {
+    const account = await createAccountWithVault("recoverlinks");
+    await page.goto("/login");
+    const login = page.getByTestId("to-recover");
+    await expect(login).toHaveText("Master-Passwort vergessen?");
+    await expect(login).toHaveAccessibleDescription(
+      "Mit dem Recovery Key wiederherstellen",
+    );
+    await loginViaUi(page, account);
+    await page.getByTestId("lock").click();
+    const unlock = page.getByTestId("unlock-recover");
+    await expect(unlock).toHaveText("Master-Passwort vergessen?");
+    await expect(unlock).toHaveAccessibleDescription(
+      "Abmelden und mit dem Recovery Key wiederherstellen",
+    );
+    await unlock.click();
+    await expect(page.getByTestId("recover")).toBeVisible();
+    await expect(page.getByTestId("lock")).toHaveCount(0);
+  });
+
   test("a typo in the key is reported without a request", async ({ page }) => {
     const account = await createAccountWithVault("recovertypo");
     const starts: string[] = [];

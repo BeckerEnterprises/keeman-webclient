@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onMounted, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 import ErrorNotice from "../components/ErrorNotice.vue";
@@ -14,6 +14,7 @@ const router = useRouter();
 const password = ref<PasswordField>();
 const busy = ref(false);
 const error = ref<UiError>();
+const forgotHint = useId();
 
 onMounted(() => {
   password.value?.focus();
@@ -78,15 +79,17 @@ async function recover(): Promise<void> {
         {{ t("unlock.logout") }}
       </button>
     </p>
-    <p>
+    <p class="link-with-hint">
       <button
         type="button"
         class="link"
+        :aria-describedby="forgotHint"
         data-test="unlock-recover"
         @click="recover"
       >
         {{ t("unlock.forgot") }}
       </button>
+      <small :id="forgotHint">{{ t("unlock.forgotHint") }}</small>
     </p>
   </section>
 </template>

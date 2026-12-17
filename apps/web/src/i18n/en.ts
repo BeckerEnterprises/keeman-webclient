@@ -127,8 +127,8 @@ const en: typeof de = {
     submit: "Unlock",
     busy: "Unlocking…",
     logout: "Log out",
-    forgot:
-      "Forgot your master password? Log out and recover with the recovery key",
+    forgot: "Forgot your master password?",
+    forgotHint: "Log out and recover with the recovery key",
   },
   recover: {
     title: "Recover account",
