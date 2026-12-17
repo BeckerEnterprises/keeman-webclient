@@ -1021,9 +1021,9 @@ export default {
     freshness: "Frist für die Bestätigung des Stands (Tage)",
     requireConfirmation: "Neue Geräte nur nach Bestätigung (strenger Modus)",
     requireConfirmationHint:
-      "Ein Gerät, das neu ist oder länger als die Frist nicht benutzt wurde, gilt dann erst als bestätigt, wenn ein anderes Gerät deines Kontos es bestätigt oder du „Verstanden“ wählst; Nachweise anderer Geräte genügen nicht. Ausschalten wirkt auf jedem Gerät erst, nachdem es die Kontodaten selbst bestätigt hat.",
+      "Ein Gerät, das neu ist oder länger als die Frist nicht benutzt wurde, gilt dann erst als bestätigt, wenn ein anderes Gerät deines Kontos es bestätigt oder du „Stand bestätigen“ wählst; Nachweise anderer Geräte genügen nicht. Ausschalten wirkt auf jedem Gerät erst, nachdem es die Kontodaten selbst bestätigt hat.",
     requireConfirmationReliable:
-      "Verlässlich schützt der Modus neue Geräte, sobald jedes deiner bisherigen Geräte die Einstellung einmal geladen hat (entsperre jedes einmal) und danach 7 Tage vergangen sind.",
+      "Verlässlich schützt der Modus neue Geräte, sobald jedes deiner bisherigen Geräte die Einstellung einmal geladen hat (entsperre jedes einmal) und danach 30 Tage vergangen sind.",
     strictHere: "Auf diesem Gerät: streng",
     strictNotHere: "Auf diesem Gerät: nicht streng",
     sessionsLink: "Deine Geräte (Sitzungen)",
@@ -1258,6 +1258,7 @@ export default {
     bannerReadOnly:
       "Betroffene Datenbanken und Kontodaten bleiben schreibgeschützt, bis ein anderes Gerät deines Kontos dieses bestätigt oder du den Stand bestätigst.",
     confirm: "Von einem anderen Gerät bestätigen lassen …",
+    ack: "Stand bestätigen",
     ackTitle: "Stand als aktuell übernehmen",
     ackText:
       "Übernimmt den gelieferten Stand als aktuell. Lass ihn vorher von einem anderen Gerät bestätigen; sonst könnte ein älterer Stand des Servers als aktuell gelten.",

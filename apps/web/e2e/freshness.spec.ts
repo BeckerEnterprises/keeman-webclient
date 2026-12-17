@@ -4,6 +4,7 @@
  * another device (a Node device, a second browser, a changed answer),
  * strict mode and the period setting.
  */
+import { SETTING_DEFAULTS } from "@keeman/core";
 import type { Page, Route } from "@playwright/test";
 import {
   createAccountWithVault,
@@ -102,7 +103,18 @@ test.describe("freshness", () => {
     await openVault(page, "Persönlich");
     await expect(page.getByTestId("vault-freshness")).toBeVisible();
     await expect(page.getByTestId("new-group")).toBeDisabled();
+    // "Confirm the state" comes first.
+    const banner = page.getByTestId("banner-freshness");
+    await expect(banner.getByRole("button").first()).toHaveText(
+      "Stand bestätigen",
+    );
+    await expect(
+      page.getByTestId("vault-freshness").getByRole("button").first(),
+    ).toHaveText("Stand bestätigen");
     await page.getByTestId("banner-freshness-ack").click();
+    await expect(page.getByTestId("confirm-yes")).toHaveText(
+      "Stand bestätigen",
+    );
     await page.getByTestId("confirm-yes").click();
     await expect(page.getByTestId("banner-freshness")).toHaveCount(0);
     await expect(page.getByTestId("vault-freshness")).toHaveCount(0);
@@ -113,7 +125,9 @@ test.describe("freshness", () => {
     page,
   }) => {
     const account = await createAccountWithVault("clock");
-    await page.clock.setFixedTime(new Date(Date.now() + 8 * DAY));
+    await page.clock.setFixedTime(
+      new Date(Date.now() + (SETTING_DEFAULTS.freshnessDays + 1) * DAY),
+    );
     await loginViaUi(page, account);
     await expect(page.getByTestId("banner-freshness")).toBeVisible();
     await openVault(page, "Persönlich");
@@ -255,10 +269,11 @@ test.describe("freshness", () => {
     const account = await createAccountWithVault("period");
     await loginViaUi(page, account);
     await openAccount(page, "settings");
-    await page.getByTestId("settings-freshness").fill("30");
+    await expect(page.getByTestId("settings-freshness")).toHaveValue("30");
+    await page.getByTestId("settings-freshness").fill("45");
     await page.getByTestId("settings-save").click();
     await expect(page.getByText("Gespeichert.")).toBeVisible();
     await account.device.account.reloadUserData();
-    expect(account.device.account.settings.freshnessDays).toBe(30);
+    expect(account.device.account.settings.freshnessDays).toBe(45);
   });
 });

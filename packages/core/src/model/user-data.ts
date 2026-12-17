@@ -51,7 +51,7 @@ export const SETTING_DEFAULTS: Settings = {
   searchProtectedFields: false,
   showTotpColumn: true,
   passwordGenerator: GENERATOR_DEFAULTS,
-  freshnessDays: 7,
+  freshnessDays: 30,
   requireConfirmation: false,
 };
 

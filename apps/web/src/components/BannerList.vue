@@ -192,6 +192,15 @@ function reload(): void {
         <p>{{ t("freshness.bannerReadOnly") }}</p>
         <div class="actions">
           <button
+            type="button"
+            class="small"
+            :disabled="confirmBusy"
+            data-test="banner-freshness-ack"
+            @click="confirming = true"
+          >
+            {{ t("freshness.ack") }}
+          </button>
+          <button
             v-if="session.confirmation"
             type="button"
             class="small"
@@ -199,15 +208,6 @@ function reload(): void {
             @click="askConfirmation"
           >
             {{ t("freshness.confirm") }}
-          </button>
-          <button
-            type="button"
-            class="small"
-            :disabled="confirmBusy"
-            data-test="banner-freshness-ack"
-            @click="confirming = true"
-          >
-            {{ t("common.understood") }}
           </button>
         </div>
       </div>
@@ -247,7 +247,7 @@ function reload(): void {
       v-if="confirming"
       :title="t('freshness.ackTitle')"
       :text="ackText"
-      :confirm="t('common.understood')"
+      :confirm="t('freshness.ack')"
       danger
       :busy="confirmBusy"
       @confirm="acknowledgeFreshness"

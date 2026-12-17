@@ -76,6 +76,8 @@ Signed roles need a server that reports `features.roles`; with an older server t
 
 ### Changed
 
+- The period within which a device of the account must have confirmed the state is 30 days by default instead of 7. A device without a confirmed period counts with at most 30 days too. Accounts that set a period keep theirs; a longer period applies on each device only after its next confirmation.
+- "Understood" at an unconfirmed state is now "Confirm the state" and comes first, before "Have another device confirm it", in the banner and at the database.
 - The entry editor chooses its section (General, TOTP, Fields, Attachments, Icon) from a drop-down list instead of a row of tabs, so a narrow pane no longer scrolls sideways.
 - The main view no longer cancels a navigation started while the first database was still loading.
 - Every save also writes the manifest. Saves of two devices at the same time therefore always meet; the second is planned again without a notice, and only real conflicts count towards the three attempts.

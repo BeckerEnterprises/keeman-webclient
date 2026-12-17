@@ -9,6 +9,7 @@ import { deriveSigningKeyPair } from "../../src/crypto/signing";
 import {
   attestedAt,
   confirmationBasis,
+  DEFAULT_PERIOD_DAYS,
   effectivePeriodDays,
   isSatisfied,
   ownUserDataAttestation,
@@ -39,6 +40,11 @@ import {
   snapshotVault,
   withhold,
 } from "./freshness-devices";
+
+/** Longer than the default period. */
+const PAST_PERIOD = (DEFAULT_PERIOD_DAYS + 1) * DAY;
+/** Rounds of two days that together pass the default period. */
+const ROUNDS_PAST_PERIOD = Math.ceil((DEFAULT_PERIOD_DAYS + 1) / 2);
 
 describe("freshness rules", () => {
   const attestation: VaultFreshness = {
@@ -168,7 +174,8 @@ describe("freshness rules", () => {
   });
 
   it("never uses a longer period than the confirmed one", () => {
-    expect(effectivePeriodDays(30, undefined)).toBe(7);
+    expect(effectivePeriodDays(90, undefined)).toBe(DEFAULT_PERIOD_DAYS);
+    expect(effectivePeriodDays(1, undefined)).toBe(1);
     expect(effectivePeriodDays(30, 30)).toBe(30);
     expect(effectivePeriodDays(3, 30)).toBe(3);
     expect(effectivePeriodDays(90, 7)).toBe(7);
@@ -237,7 +244,7 @@ describe("a new device", () => {
   it("does not count an attestation older than the period", async () => {
     const a = await first();
     a.account.lock();
-    a.clock.advance(8 * DAY);
+    a.clock.advance(PAST_PERIOD);
     const b = await another(a.server, a.clock);
     expect(vault(b.engine, a.vaultId)).toMatchObject({
       freshness: "stale",
@@ -412,7 +419,7 @@ describe("the state before a rotation", () => {
     // Without a confirmation, after the period: the old attestations no
     // longer count.
     a.account.lock();
-    a.clock.advance(8 * DAY);
+    a.clock.advance(PAST_PERIOD);
     const late = await another(a.server, a.clock);
     expect(vault(late.engine, a.vaultId)).toMatchObject({
       vaultKeyVersion: 1,
@@ -430,9 +437,9 @@ describe("a long-unused device", () => {
     const b = await another(a.server, a.clock, marks);
     expect(vault(b.engine, a.vaultId).freshness).toBe("fresh");
     b.account.lock();
-    // The other device stays in use; this one is not used for 8 days.
+    // The other device stays in use; this one not, for longer than the period.
     // In use, it renews its attestations, those of user_data too.
-    for (let day = 0; day < 4; day++) {
+    for (let day = 0; day < ROUNDS_PAST_PERIOD; day++) {
       a.clock.advance(2 * DAY);
       await a.engine.refresh();
       await a.account.reloadUserData();
@@ -444,7 +451,7 @@ describe("a long-unused device", () => {
     again.account.lock();
     a.account.lock();
     // Nobody was active for longer than the period.
-    a.clock.advance(8 * DAY);
+    a.clock.advance(PAST_PERIOD);
     const late = await another(a.server, a.clock, marks);
     expect(vault(late.engine, a.vaultId)).toMatchObject({
       freshness: "stale",
@@ -467,7 +474,7 @@ describe("a long-unused device", () => {
     expect(vault(bob.engine, alice.vaultId).freshness).toBe("fresh");
     bob.account.lock();
     // Alice stays in use, Bob does not.
-    for (let day = 0; day < 4; day++) {
+    for (let day = 0; day < ROUNDS_PAST_PERIOD; day++) {
       alice.clock.advance(2 * DAY);
       await alice.engine.refresh();
     }
@@ -503,18 +510,19 @@ describe("a long-unused device", () => {
 
 describe("the period", () => {
   it("is lowered at once and raised only after a confirmation", async () => {
+    const longer = DEFAULT_PERIOD_DAYS * 2;
     const a = await first();
-    await a.account.updateSettings({ freshnessDays: 30 });
+    await a.account.updateSettings({ freshnessDays: longer });
     const marks = inMemorySyncMarks();
     const b = await another(a.server, a.clock, marks);
     // Confirmed with the new value: it applies from now on.
-    expect(b.account.freshnessPeriodDays).toBe(30);
+    expect(b.account.freshnessPeriodDays).toBe(longer);
     b.account.lock();
     a.account.lock();
-    a.clock.advance(10 * DAY);
+    a.clock.advance(PAST_PERIOD);
     const later = await another(a.server, a.clock, marks);
     expect(vault(later.engine, a.vaultId).freshness).toBe("fresh");
-    expect(later.account.freshnessPeriodDays).toBe(30);
+    expect(later.account.freshnessPeriodDays).toBe(longer);
     await later.account.updateSettings({ freshnessDays: 3 });
     expect(later.account.freshnessPeriodDays).toBe(3);
   });
@@ -523,16 +531,16 @@ describe("the period", () => {
     const a = await first();
     const marks = inMemorySyncMarks();
     const b = await another(a.server, a.clock, marks);
-    expect(b.account.freshnessPeriodDays).toBe(7);
+    expect(b.account.freshnessPeriodDays).toBe(DEFAULT_PERIOD_DAYS);
     b.account.lock();
     // Later the server delivers user_data with a longer period, and no
     // attestation that would confirm it.
-    await a.account.updateSettings({ freshnessDays: 60 });
+    await a.account.updateSettings({ freshnessDays: DEFAULT_PERIOD_DAYS * 2 });
     a.account.lock();
     withhold(a.server);
-    a.clock.advance(8 * DAY);
+    a.clock.advance(PAST_PERIOD);
     const late = await another(a.server, a.clock, marks);
-    expect(late.account.freshnessPeriodDays).toBe(7);
+    expect(late.account.freshnessPeriodDays).toBe(DEFAULT_PERIOD_DAYS);
     expect(late.account.userDataStale).toBe(true);
     expect(vault(late.engine, a.vaultId).freshness).toBe("stale");
   });
@@ -885,7 +893,7 @@ describe("strict mode", () => {
     b.account.lock();
     // Switched off later, by a device that stays in use.
     await a.account.updateSettings({ requireConfirmation: false });
-    for (let day = 0; day < 4; day++) {
+    for (let day = 0; day < ROUNDS_PAST_PERIOD; day++) {
       a.clock.advance(2 * DAY);
       await a.engine.refresh();
       await a.account.reloadUserData();

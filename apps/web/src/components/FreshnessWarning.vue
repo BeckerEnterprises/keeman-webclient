@@ -68,6 +68,15 @@ async function acknowledge(): Promise<void> {
     <p>{{ t("freshness.vaultReadOnly") }}</p>
     <div class="actions">
       <button
+        type="button"
+        class="small"
+        :disabled="busy"
+        data-test="vault-freshness-ack"
+        @click="asking = true"
+      >
+        {{ t("freshness.ack") }}
+      </button>
+      <button
         v-if="session.confirmation"
         type="button"
         class="small"
@@ -76,15 +85,6 @@ async function acknowledge(): Promise<void> {
       >
         {{ t("freshness.confirm") }}
       </button>
-      <button
-        type="button"
-        class="small"
-        :disabled="busy"
-        data-test="vault-freshness-ack"
-        @click="asking = true"
-      >
-        {{ t("common.understood") }}
-      </button>
     </div>
   </div>
   <ErrorNotice :error="error" />
@@ -92,7 +92,7 @@ async function acknowledge(): Promise<void> {
     v-if="asking"
     :title="t('freshness.ackTitle')"
     :text="t('freshness.ackText')"
-    :confirm="t('common.understood')"
+    :confirm="t('freshness.ack')"
     danger
     :busy="busy"
     @confirm="acknowledge"

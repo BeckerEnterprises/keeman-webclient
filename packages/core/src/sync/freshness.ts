@@ -17,11 +17,12 @@ import {
 } from "../crypto/freshness";
 import type { Keys } from "../crypto/keystore";
 import type { RolePoint } from "../crypto/roles";
+import { SETTING_DEFAULTS } from "../model/user-data";
 import type { Timers } from "./events";
 
 export const DAY_MS = 86_400_000;
-/** The period of a device that has not confirmed one yet. */
-export const DEFAULT_PERIOD_DAYS = 7;
+/** The period of a device that has not confirmed one yet: the default. */
+export const DEFAULT_PERIOD_DAYS = SETTING_DEFAULTS.freshnessDays;
 /** Attestations further in the future than this are ignored. */
 export const FUTURE_TOLERANCE_MS = DAY_MS;
 /** At most one upload per vault in this time. */

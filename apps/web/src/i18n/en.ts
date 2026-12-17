@@ -997,9 +997,9 @@ const en: typeof de = {
     freshness: "Period for confirming the state (days)",
     requireConfirmation: "New devices only after confirmation (strict mode)",
     requireConfirmationHint:
-      "A device that is new or was not used for longer than the period then counts as confirmed only when another device of your account confirms it or you choose “Understood”; attestations of other devices are not enough. Switching it off takes effect on each device only after it confirmed the account data itself.",
+      "A device that is new or was not used for longer than the period then counts as confirmed only when another device of your account confirms it or you choose “Confirm the state”; attestations of other devices are not enough. Switching it off takes effect on each device only after it confirmed the account data itself.",
     requireConfirmationReliable:
-      "The mode reliably protects new devices once each of your existing devices has loaded the setting (unlock each once) and 7 days have passed since.",
+      "The mode reliably protects new devices once each of your existing devices has loaded the setting (unlock each once) and 30 days have passed since.",
     strictHere: "On this device: strict",
     strictNotHere: "On this device: not strict",
     sessionsLink: "Your devices (sessions)",
@@ -1228,6 +1228,7 @@ const en: typeof de = {
     bannerReadOnly:
       "The affected databases and account data stay read-only until another device of your account confirms this one or you confirm the state.",
     confirm: "Have another device confirm it …",
+    ack: "Confirm the state",
     ackTitle: "Take the state as current",
     ackText:
       "Takes the delivered state as current. Have another device confirm it first; otherwise an older state from the server could count as current.",
