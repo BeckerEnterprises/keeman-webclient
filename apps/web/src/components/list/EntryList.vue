@@ -365,8 +365,18 @@ const menu = ref<
 >();
 
 function entryMenu(entry: EntrySummary): MenuItem[] {
+  const restore: MenuItem[] = entry.inTrash
+    ? [
+        {
+          key: "restore",
+          label: t("tree.restore"),
+          ui: "restore",
+          disabled: !entry.writable,
+        },
+      ]
+    : [];
   return [
-    { key: "details", label: t("list.entryMenu.details"), ui: "eye" },
+    ...restore,
     {
       key: "edit",
       label: t("list.entryMenu.edit"),
@@ -467,18 +477,17 @@ function onMenu(key: string): void {
 }
 
 function onEntryMenu(key: string, entry: EntrySummary): void {
-  if (key === "details") {
-    browse.select([entry.id], entry.id);
-    actions.openEntry(entry.vaultId, entry.id);
-  } else if (key === "edit") actions.editEntry(entry.vaultId, entry.id);
-  else if (key === "delete") {
-    // The selection the entry belongs to, else the entry alone.
-    const ids = selected.value.has(entry.id) ? browse.selection : [entry.id];
-    const items = shown.value
-      .filter((e) => ids.includes(e.id) && e.vaultId === entry.vaultId)
-      .map((e) => ({ kind: "entry" as const, id: e.id }));
-    actions.remove(entry.vaultId, items);
+  if (key === "edit") {
+    actions.editEntry(entry.vaultId, entry.id);
+    return;
   }
+  // Restore and delete act on the selection the entry belongs to.
+  const ids = selected.value.has(entry.id) ? browse.selection : [entry.id];
+  const items = shown.value
+    .filter((e) => ids.includes(e.id) && e.vaultId === entry.vaultId)
+    .map((e) => ({ kind: "entry" as const, id: e.id }));
+  if (key === "restore") actions.restore(entry.vaultId, items);
+  else if (key === "delete") actions.remove(entry.vaultId, items);
 }
 
 /** Keys on a heading; `true` if handled. Nothing acts on entries there. */

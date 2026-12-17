@@ -346,7 +346,6 @@ const en: typeof de = {
     sortToMove: "Sort by No. to move entries.",
     entryMenu: {
       label: "Entry",
-      details: "Details",
       edit: "Edit",
       delete: "Delete",
     },

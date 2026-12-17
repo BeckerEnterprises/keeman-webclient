@@ -352,7 +352,6 @@ export default {
     sortToMove: "Zum Verschieben nach Nr. sortieren.",
     entryMenu: {
       label: "Eintrag",
-      details: "Details",
       edit: "Bearbeiten",
       delete: "Löschen",
     },
