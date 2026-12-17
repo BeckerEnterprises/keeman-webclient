@@ -5,14 +5,20 @@
  * (`sync/kdbx-import.ts`), which also rewrites `parentId` and `{REF}`.
  */
 import { generateNKeysBetween } from "fractional-indexing";
-import type { JsonObject } from "../crypto/bytes";
+import { isJsonObject, type JsonObject } from "../crypto/bytes";
 import { MAX_ATTACHMENTS, MAX_FIELDS } from "../model/entry";
 import { referencedAttachments } from "../attachments/refs";
 import { ENTRY_LIMIT, setHistory, utf8Length } from "../model/history";
 import { iconHash, isIconPng, newIcon } from "../model/icon";
 import { KEEPASS_ICONS } from "../model/icons";
 import { hostKeysOfText, parseSshUri } from "../model/ssh";
-import { OBJECT_SCHEMA, type IconRef, type Stamp } from "../model/vault";
+import { own } from "../model/json";
+import {
+  OBJECT_SCHEMA,
+  SECTION_NAME_MAX,
+  type IconRef,
+  type Stamp,
+} from "../model/vault";
 import type { OtpProblem } from "../totp/uri";
 import { convertOtp } from "./otp";
 import type {
@@ -102,6 +108,8 @@ export type KdbxReportItem =
   | { kind: "tags_truncated"; path: KdbxPath; title: string }
   | { kind: "history_trimmed"; path: KdbxPath; title: string; dropped: number }
   | { kind: "group_truncated"; path: KdbxPath }
+  /** CustomData `KeeMan.Sections` unreadable in parts or as a whole. */
+  | { kind: "sections_invalid"; path: KdbxPath }
   | {
       kind: "attachment_too_large";
       path: KdbxPath;
@@ -423,6 +431,8 @@ class Planner {
         path,
         title: null,
       });
+    const sections = this.#sections(group, path);
+    if (sections.list.length > 0) raw.sections = sections.list;
     const planned: KdbxPlannedObject = { id, type: "group", raw };
     if (parentId !== null) this.groups.push(planned);
     if (inBin && group.previousParent !== null)
@@ -431,7 +441,14 @@ class Planner {
     const below = inBin || group.uuid === this.#bin;
     const entryKeys = generateNKeysBetween(null, null, group.entries.length);
     group.entries.forEach((entry, index) => {
-      this.#entry(entry, id, entryKeys[index] ?? "", path, below);
+      this.#entry(
+        entry,
+        id,
+        entryKeys[index] ?? "",
+        path,
+        below,
+        entry.section === null ? undefined : sections.ids.get(entry.section),
+      );
     });
     const children = group.groups.filter((child) => {
       if (this.#options.mode === "vault" || child.uuid !== this.#bin)
@@ -452,6 +469,52 @@ class Planner {
     return planned;
   }
 
+  /**
+   * Sections of CustomData `KeeMan.Sections`: new IDs and keys in their
+   * order, and the new ID of each old one; invalid parts are reported.
+   */
+  #sections(
+    group: KdbxGroupFile,
+    path: KdbxPath,
+  ): {
+    list: { id: string; name: string; sortKey: string }[];
+    ids: Map<string, string>;
+  } {
+    const ids = new Map<string, string>();
+    const list: { id: string; name: string; sortKey: string }[] = [];
+    if (group.sections === null) return { list, ids };
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(group.sections);
+    } catch {
+      parsed = undefined;
+    }
+    let invalid = !Array.isArray(parsed);
+    for (const item of Array.isArray(parsed) ? (parsed as unknown[]) : []) {
+      const old = isJsonObject(item) ? own(item, "id") : undefined;
+      const name = isJsonObject(item) ? own(item, "name") : undefined;
+      if (
+        typeof old !== "string" ||
+        old === "" ||
+        ids.has(old) ||
+        typeof name !== "string" ||
+        Array.from(name.trim()).length > SECTION_NAME_MAX
+      ) {
+        invalid = true;
+        continue;
+      }
+      const id = this.#options.newId("section_id");
+      ids.set(old, id);
+      list.push({ id, name: name.trim(), sortKey: "" });
+    }
+    const keys = generateNKeysBetween(null, null, list.length);
+    list.forEach((section, i) => {
+      section.sortKey = keys[i] ?? "";
+    });
+    if (invalid) this.report.items.push({ kind: "sections_invalid", path });
+    return { list, ids };
+  }
+
   #count(group: KdbxGroupFile): { groups: number; entries: number } {
     const total = { groups: 1, entries: group.entries.length };
     for (const child of group.groups) {
@@ -468,6 +531,7 @@ class Planner {
     sortKey: string,
     path: KdbxPath,
     inBin: boolean,
+    section: string | undefined,
   ): void {
     const title = titleOf(entry);
     const id = this.#id(entry.uuid, "entry_id");
@@ -549,6 +613,7 @@ class Planner {
       seq: 1,
       parentId,
       sortKey,
+      ...(section === undefined ? {} : { section }),
       ...content(entry, true),
       ...this.#times(entry.times),
       modifiedBy: this.#options.stamp.userId,

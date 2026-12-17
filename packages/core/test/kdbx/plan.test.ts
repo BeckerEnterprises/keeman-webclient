@@ -308,6 +308,49 @@ describe("planKdbxImport: rules", () => {
     expect(plan.report.newIds).toBe(4);
   });
 
+  it("takes over sections with new IDs and reports unreadable ones", () => {
+    const sections = JSON.stringify([
+      { id: "s1", name: " Eins " },
+      { id: "s1", name: "twice" },
+      { id: "s2", name: "" },
+      5,
+    ]);
+    const file = kdbxFile(
+      kdbxGroup(1, "Root", {
+        sections,
+        entries: [
+          kdbxEntry(2, { Title: "a" }, { section: "s2" }),
+          kdbxEntry(3, { Title: "b" }, { section: "s1" }),
+          kdbxEntry(4, { Title: "c" }, { section: "gone" }),
+          kdbxEntry(5, { Title: "d" }),
+        ],
+        groups: [kdbxGroup(6, "Broken", { sections: "{nope" })],
+      }),
+    );
+    const plan = planKdbxImport(file, options());
+    const stored = plan.root.raw.sections as {
+      id: string;
+      name: string;
+      sortKey: string;
+    }[];
+    expect(stored.map((s) => s.name)).toEqual(["Eins", ""]);
+    expect((stored[0]?.sortKey ?? "") < (stored[1]?.sortKey ?? "")).toBe(true);
+    const [one, two] = stored;
+    expect(byTitle(plan, "a").section).toBe(two?.id);
+    expect(byTitle(plan, "b").section).toBe(one?.id);
+    expect(byTitle(plan, "c")).not.toHaveProperty("section");
+    expect(byTitle(plan, "d")).not.toHaveProperty("section");
+    expect(groupNamed(plan, "Broken").raw).not.toHaveProperty("sections");
+    expect(
+      plan.report.items.filter((item) => item.kind === "sections_invalid"),
+    ).toEqual([
+      { kind: "sections_invalid", path: [] },
+      { kind: "sections_invalid", path: ["Broken"] },
+    ]);
+    // New section IDs are no object IDs that need a report.
+    expect(plan.report.newIds).toBe(0);
+  });
+
   it("applies the field name rules and the field limit", () => {
     const many: Record<string, string> = {};
     for (let i = 0; i < 103; i++) many[`f${String(i)}`] = "v";

@@ -134,6 +134,7 @@ export function kdbxGroup(
     customIcon: null,
     times: NO_TIMES,
     previousParent: null,
+    sections: null,
     groups: [],
     entries: [],
     ...more,
@@ -168,7 +169,7 @@ export function kdbxEntry(
   values: Record<string, string | [string, boolean]>,
   more: Partial<KdbxEntryFile> = {},
 ): KdbxEntryFile {
-  return { history: [], ...kdbxState(n, values), ...more };
+  return { history: [], section: null, ...kdbxState(n, values), ...more };
 }
 
 export function kdbxFile(

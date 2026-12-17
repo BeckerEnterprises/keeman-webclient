@@ -344,6 +344,7 @@ describe.skipIf(!available)("keepassxc-cli as independent check", () => {
         icon: 48,
         customIcon: null,
         times,
+        sections: null,
         groups: [],
         entries: variants.map((query, i) => ({
           uuid: `0193000e0000400080000000000000${String(10 + i)}`,
@@ -361,6 +362,7 @@ describe.skipIf(!available)("keepassxc-cli as independent check", () => {
           times,
           attachments: [],
           sshHostKeys: null,
+          section: null,
           history: [],
         })),
       },

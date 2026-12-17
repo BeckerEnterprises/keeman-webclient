@@ -7,6 +7,8 @@ import * as kdbxweb from "kdbxweb";
 import {
   KDBX_LIMITS,
   KdbxError,
+  SECTION_DATA,
+  SECTIONS_DATA,
   SSH_HOST_KEYS_DATA,
   type KdbxEntryFile,
   type KdbxEntryState,
@@ -215,9 +217,11 @@ function entryFile(
     (autoType.defaultSequence ?? "") !== ""
   )
     ignored.autoType++;
-  // The SSH host keys are taken over; other CustomData is not.
+  // The SSH host keys and the section are taken over; other CustomData not.
   if (
-    [...(entry.customData?.keys() ?? [])].some((k) => k !== SSH_HOST_KEYS_DATA)
+    [...(entry.customData?.keys() ?? [])].some(
+      (k) => k !== SSH_HOST_KEYS_DATA && k !== SECTION_DATA,
+    )
   )
     ignored.customData++;
   if ((entry.fgColor ?? "") !== "" || (entry.bgColor ?? "") !== "")
@@ -227,6 +231,7 @@ function entryFile(
   return {
     ...entryState(entry, pool),
     history: entry.history.map((state) => entryState(state, pool)),
+    section: entry.customData?.get(SECTION_DATA)?.value ?? null,
   };
 }
 
@@ -243,7 +248,8 @@ function groupFile(
     group.tags.length > 0
   )
     ignored.groupSettings++;
-  if ((group.customData?.size ?? 0) > 0) ignored.customData++;
+  if ([...(group.customData?.keys() ?? [])].some((k) => k !== SECTIONS_DATA))
+    ignored.customData++;
   return {
     uuid: hexOfUuid(group.uuid),
     name: group.name ?? "",
@@ -252,6 +258,7 @@ function groupFile(
     customIcon: customIconOf(group.customIcon),
     times: timesOf(group.times),
     previousParent: uuidOrNull(group.previousParentGroup),
+    sections: group.customData?.get(SECTIONS_DATA)?.value ?? null,
     groups: group.groups.map((child) => groupFile(child, ignored, pool)),
     entries: group.entries.map((entry) => entryFile(entry, ignored, pool)),
   };

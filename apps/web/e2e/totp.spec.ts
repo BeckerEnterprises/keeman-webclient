@@ -277,6 +277,7 @@ test.describe("TOTP", () => {
         customIcon: null,
         times: { created: null, modified: null, expires: null },
         previousParent: null,
+        sections: null,
         groups: [],
         entries: [
           {
@@ -292,6 +293,7 @@ test.describe("TOTP", () => {
             attachments: [],
             previousParent: null,
             sshHostKeys: null,
+            section: null,
             history: [],
           },
         ],

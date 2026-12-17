@@ -198,6 +198,78 @@ describe("KDBX export", () => {
     expect(verifyKdbxExport(model, plain)).toBe(false);
   });
 
+  it("keeps sections and the manual order through export and import", async () => {
+    const { engine, vaultId: home } = await firstDevice();
+    const root = rootOf(engine, home);
+    const group = (await engine.createGroup(home, root, { name: "Home" })).id;
+    const ids: string[] = [];
+    for (const title of ["A", "B", "C", "D"])
+      ids.push(
+        (await engine.createEntry(home, group, { ...emptyDraft(), title })).id,
+      );
+    const one = await engine.createSection(home, group, "Eins");
+    const two = await engine.createSection(home, group, "");
+    const ref = (i: number) => ({ kind: "entry" as const, id: ids[i] ?? "" });
+    await engine.move(home, [ref(2), ref(3)], {
+      vaultId: home,
+      groupId: group,
+      section: one.id,
+    });
+    await engine.move(home, [ref(1)], {
+      vaultId: home,
+      groupId: group,
+      section: two.id,
+    });
+
+    const { model } = await engine.exportKdbx(home);
+    const file = await roundTrip(model);
+    expect(verifyKdbxExport(model, file)).toBe(true);
+    const exported = allGroups(file.root).find((g) => g.name === "Home");
+    expect(JSON.parse(exported?.sections ?? "null")).toEqual([
+      { id: one.id, name: "Eins" },
+      { id: two.id, name: "" },
+    ]);
+    expect(exported?.entries.map((e) => [strings(e).Title, e.section])).toEqual(
+      [
+        ["A", null],
+        ["C", one.id],
+        ["D", one.id],
+        ["B", two.id],
+      ],
+    );
+    // A changed section fails the self-check.
+    const changed = structuredClone(file);
+    const home2 = allGroups(changed.root).find((g) => g.name === "Home");
+    const first = home2?.entries[1];
+    if (first) first.section = null;
+    expect(verifyKdbxExport(model, changed)).toBe(false);
+
+    const again = await engine.prepareKdbxImport(
+      file,
+      { kind: "vault", name: "Again" },
+      TEXTS,
+    );
+    await again.run();
+    const view = engine.snapshot.vaults.find((v) => v.id === again.vaultId);
+    const node = [...(view?.tree.nodes.values() ?? [])].find(
+      (n) => n.name === "Home",
+    );
+    expect(node?.sections.map((s) => s.name)).toEqual(["Eins", ""]);
+    expect(node?.sections.map((s) => s.id)).not.toContain(one.id);
+    const named = new Map(node?.sections.map((s) => [s.id, s.name]));
+    expect(
+      node?.entries.map((id) => {
+        const entry = view?.entries.get(id);
+        return [entry?.title, named.get(entry?.section ?? "")];
+      }),
+    ).toEqual([
+      ["A", undefined],
+      ["C", "Eins"],
+      ["D", "Eins"],
+      ["B", ""],
+    ]);
+  });
+
   it("exports custom icons and reads them back", async () => {
     const { engine, vaultId } = await firstDevice();
     const original = await readFixture("keepassxc-example");

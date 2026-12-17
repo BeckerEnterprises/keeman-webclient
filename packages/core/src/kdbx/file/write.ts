@@ -6,6 +6,8 @@ import * as kdbxweb from "kdbxweb";
 import {
   KDBX_EXPORT_KDF,
   KdbxError,
+  SECTION_DATA,
+  SECTIONS_DATA,
   SSH_HOST_KEYS_DATA,
   type KdbxExportEntryState,
   type KdbxExportGroup,
@@ -80,11 +82,18 @@ function fillGroup(
   if (source.customIcon !== null)
     group.customIcon = uuidOfHex(source.customIcon);
   setTimes(group.times, source.times);
+  if (source.sections !== null)
+    group.customData = new Map([[SECTIONS_DATA, { value: source.sections }]]);
   for (const child of source.groups)
     fillGroup(db, db.createGroup(group, child.name), child, binaries);
   for (const item of source.entries) {
     const entry = db.createEntry(group);
     fillEntry(entry, item, binaries);
+    if (item.section !== null)
+      entry.customData = new Map([
+        ...(entry.customData ?? new Map()),
+        [SECTION_DATA, { value: item.section }],
+      ]);
     entry.history = item.history.map((state) => {
       const snapshot = kdbxweb.KdbxEntry.create(db.meta, group);
       fillEntry(snapshot, state, binaries);

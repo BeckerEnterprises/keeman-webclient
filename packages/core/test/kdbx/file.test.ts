@@ -563,6 +563,7 @@ function model(): KdbxExportModel {
       icon: 48,
       customIcon: null,
       times,
+      sections: null,
       groups: [
         {
           uuid: "0193000a000040008000000000000002",
@@ -571,6 +572,7 @@ function model(): KdbxExportModel {
           icon: 43,
           customIcon: null,
           times,
+          sections: null,
           groups: [],
           entries: [],
         },
@@ -602,6 +604,7 @@ function model(): KdbxExportModel {
           times: { ...times, expires: "2027-01-01T00:00:00.000Z" },
           attachments: [{ name: "notiz.txt", binary: 0 }],
           sshHostKeys: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA",
+          section: null,
           history: [
             {
               uuid: "0193000a000040008000000000000003",

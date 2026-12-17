@@ -9,7 +9,12 @@ import type { Entry, EntryContent } from "../model/entry";
 import { KEEPASS_ICONS } from "../model/icons";
 import { sshUri } from "../model/ssh";
 import type { TreeLayout } from "../model/tree";
-import type { Group, IconRef, VaultMeta } from "../model/vault";
+import {
+  sectionOrder,
+  type Group,
+  type IconRef,
+  type VaultMeta,
+} from "../model/vault";
 import { keepassRefs } from "./refs";
 import type {
   KdbxAttachmentRef,
@@ -361,7 +366,8 @@ class ExportBuilder {
         count: skipped,
       });
     this.report.entries++;
-    return { ...current, uuid, history };
+    const section = this.#source.layout.entrySection.get(id) ?? null;
+    return { ...current, uuid, history, section };
   }
 
   group(
@@ -386,6 +392,7 @@ class ExportBuilder {
       if (entry !== undefined) entries.push(entry);
     }
     const missing = isRoot && layout.missingRoot;
+    const sections = [...(group?.sections ?? [])].sort(sectionOrder);
     const choice = this.#icon(group?.icon ?? null, DEFAULT_GROUP_ICON);
     if (choice.missing)
       this.report.items.push({
@@ -400,6 +407,10 @@ class ExportBuilder {
       icon: choice.icon,
       customIcon: choice.customIcon,
       times: item?.times ?? { created: null, modified: null, expires: null },
+      sections:
+        sections.length === 0
+          ? null
+          : JSON.stringify(sections.map(({ id, name }) => ({ id, name }))),
       groups,
       entries,
     };
@@ -578,6 +589,7 @@ function sameGroup(
     model.icon === file.icon &&
     model.customIcon === file.customIcon &&
     sameTimes(model.times, file.times) &&
+    model.sections === file.sections &&
     model.groups.length === file.groups.length &&
     model.entries.length === file.entries.length &&
     model.groups.every((group, i) => {
@@ -589,6 +601,7 @@ function sameGroup(
       return (
         other !== undefined &&
         sameState(entry, other, pools) &&
+        entry.section === other.section &&
         entry.history.length === other.history.length &&
         entry.history.every((state, j) => {
           const past = other.history[j];

@@ -41,6 +41,10 @@ export const KDBX_LIMITS = {
 
 /** CustomData of an entry state with the SSH host keys, one per line. */
 export const SSH_HOST_KEYS_DATA = "KeeMan.SSH.HostKeys";
+/** CustomData of a group with its sections: JSON `[{"id","name"}]` in order. */
+export const SECTIONS_DATA = "KeeMan.Sections";
+/** CustomData of an entry with the ID of its section in the group's list. */
+export const SECTION_DATA = "KeeMan.Section";
 
 /** Export parameters: Argon2id like the account default. */
 export const KDBX_EXPORT_KDF = {
@@ -110,6 +114,8 @@ export interface KdbxEntryState {
 export interface KdbxEntryFile extends KdbxEntryState {
   /** Oldest first, as in the file. */
   history: KdbxEntryState[];
+  /** CustomData `KeeMan.Section`, if any. */
+  section: string | null;
 }
 
 export interface KdbxGroupFile {
@@ -120,6 +126,8 @@ export interface KdbxGroupFile {
   customIcon: string | null;
   times: KdbxTimes;
   previousParent: string | null;
+  /** CustomData `KeeMan.Sections`, unparsed, if any. */
+  sections: string | null;
   groups: KdbxGroupFile[];
   entries: KdbxEntryFile[];
 }
@@ -174,6 +182,8 @@ export interface KdbxExportEntryState {
 export interface KdbxExportEntry extends KdbxExportEntryState {
   /** Oldest first. */
   history: KdbxExportEntryState[];
+  /** Written as CustomData `KeeMan.Section`; `null`: none. */
+  section: string | null;
 }
 
 export interface KdbxExportGroup {
@@ -183,6 +193,8 @@ export interface KdbxExportGroup {
   icon: number;
   customIcon: string | null;
   times: KdbxTimes;
+  /** Written as CustomData `KeeMan.Sections`; `null`: none. */
+  sections: string | null;
   groups: KdbxExportGroup[];
   entries: KdbxExportEntry[];
 }

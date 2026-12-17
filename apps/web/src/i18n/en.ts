@@ -735,6 +735,8 @@ const en: typeof de = {
       tags_truncated: "{where}: tags shortened to 128 characters.",
       history_trimmed: "{where}: {count} older states dropped.",
       group_truncated: "{where}: group too large, notes shortened.",
+      sections_invalid:
+        "{where}: sections unreadable in whole or in part, dropped.",
       attachment_too_large:
         "{where}: attachment “{name}” is larger than the server allows and was skipped.",
       attachments_skipped:

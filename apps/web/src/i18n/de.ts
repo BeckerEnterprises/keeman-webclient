@@ -754,6 +754,8 @@ export default {
       tags_truncated: "{where}: Tags auf 128 Zeichen gekürzt.",
       history_trimmed: "{where}: {count} ältere Stände verworfen.",
       group_truncated: "{where}: Gruppe zu groß, Notizen gekürzt.",
+      sections_invalid:
+        "{where}: Abschnitte ganz oder teilweise unlesbar, verworfen.",
       attachment_too_large:
         "{where}: Anhang „{name}“ ist größer, als der Server erlaubt, und wurde übersprungen.",
       attachments_skipped:

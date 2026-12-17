@@ -36,6 +36,7 @@ const MODEL: KdbxExportModel = {
     icon: 48,
     customIcon: null,
     times,
+    sections: null,
     groups: [],
     entries: [],
   },
