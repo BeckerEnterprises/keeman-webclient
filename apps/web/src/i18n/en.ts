@@ -780,6 +780,8 @@ const en: typeof de = {
       group_truncated: "{where}: group too large, notes shortened.",
       sections_invalid:
         "{where}: sections unreadable in whole or in part, dropped.",
+      ssh_key_imported:
+        "{where}: SSH key taken over from KeeAgent.settings; both attachments are left out.",
       attachment_too_large:
         "{where}: attachment “{name}” is larger than the server allows and was skipped.",
       attachments_skipped:

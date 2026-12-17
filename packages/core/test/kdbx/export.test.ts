@@ -26,6 +26,7 @@ import {
 } from "../../src/model/vault";
 import { rootOf, firstDevice } from "../sync/devices";
 import { iconPng } from "../helpers";
+import { testKey } from "../ssh-keys";
 import { arrayBufferOf, readFixture, utf8 } from "./helpers";
 
 const TEXTS = { emptyFieldName: "Feld" };
@@ -197,6 +198,62 @@ describe("KDBX export", () => {
       ?.strings.find((s) => s.key === "pin");
     if (pin) pin.protected = false;
     expect(verifyKdbxExport(model, plain)).toBe(false);
+  });
+
+  it("writes an SSH key as KeePassXC keeps it and reads it back", async () => {
+    const { engine, vaultId } = await firstDevice();
+    const key = testKey("ed25519", { comment: "web" }).privateKey.trim();
+    const { id } = await engine.createEntry(vaultId, rootOf(engine, vaultId), {
+      ...emptyDraft(),
+      title: "web01",
+      attachments: [],
+      ssh: {
+        host: "web01.example.org",
+        port: 22,
+        path: "",
+        hostKeys: [],
+        privateKey: key,
+      },
+    });
+    const { model, report } = await engine.exportKdbx(vaultId);
+    expect(report.items).toEqual([]);
+    const file = await roundTrip(model);
+    expect(verifyKdbxExport(model, file)).toBe(true);
+    const exported = allEntries(file.root).find(
+      (e) => e.uuid === id.replaceAll("-", ""),
+    );
+    const bytes = (name: string) => {
+      const ref = exported?.attachments.find((a) => a.name === name);
+      return ref === undefined ? undefined : file.binaries[ref.binary];
+    };
+    expect(exported?.attachments.map((a) => a.name)).toEqual([
+      "id_ed25519",
+      "KeeAgent.settings",
+    ]);
+    expect(new TextDecoder().decode(bytes("id_ed25519"))).toBe(`${key}\n`);
+    const settings = new TextDecoder().decode(bytes("KeeAgent.settings"));
+    expect(settings).toContain("<SelectedType>attachment</SelectedType>");
+    expect(settings).toContain("<AttachmentName>id_ed25519</AttachmentName>");
+    expect(settings).toContain("<AddAtDatabaseOpen>false</AddAtDatabaseOpen>");
+
+    const again = await engine.prepareKdbxImport(
+      file,
+      { kind: "vault", name: "Again" },
+      TEXTS,
+    );
+    await again.run();
+    expect(again.report.items).toContainEqual({
+      kind: "ssh_key_imported",
+      path: [],
+      title: "web01",
+    });
+    const view = engine.snapshot.vaults.find((v) => v.id === again.vaultId);
+    const copy = [...(view?.entries.values() ?? [])].find(
+      (e) => e.title === "web01",
+    );
+    const detail = engine.entry(again.vaultId ?? "", copy?.id ?? "");
+    expect(detail?.values.ssh).toMatchObject({ privateKey: key });
+    expect(detail?.attachments ?? []).toEqual([]);
   });
 
   it("keeps sections and the manual order through export and import", async () => {

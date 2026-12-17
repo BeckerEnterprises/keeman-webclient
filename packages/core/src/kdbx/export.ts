@@ -1,13 +1,19 @@
 /**
  * The KDBX export model of a vault: the tree as shown, KeePass
  * icon indices, strings with protection, history oldest first, attachments
- * as shared binaries. Corrupt objects and unreadable attachments are not
- * exported but reported. The worker writes the model; `verifyKdbxExport`
- * compares it with the file read back.
+ * as shared binaries, an SSH key as an attachment with KeeAgent settings.
+ * Corrupt objects and unreadable attachments are not exported but
+ * reported. The worker writes the model; `verifyKdbxExport` compares it
+ * with the file read back.
  */
 import type { Entry, EntryContent } from "../model/entry";
 import { KEEPASS_ICONS } from "../model/icons";
 import { sshUri } from "../model/ssh";
+import {
+  normalizePrivateKey,
+  privateKeyFileName,
+  sshKeyInfo,
+} from "../model/ssh-key";
 import type { TreeLayout } from "../model/tree";
 import {
   sectionOrder,
@@ -15,6 +21,7 @@ import {
   type IconRef,
   type VaultMeta,
 } from "../model/vault";
+import { KEEAGENT_SETTINGS, keeAgentSettings } from "./keeagent";
 import { keepassRefs } from "./refs";
 import type {
   KdbxAttachmentRef,
@@ -129,6 +136,8 @@ export interface KdbxExportAttachment {
   path: readonly string[];
   title: string;
   name: string;
+  /** Made by the export itself (SSH key, KeeAgent settings): no download. */
+  data?: Uint8Array;
 }
 
 /** Why an attachment is missing from the file. */
@@ -159,6 +168,8 @@ class ExportBuilder {
   /** Each attachment once; states refer to it by index. */
   readonly attachments: KdbxExportAttachment[] = [];
   readonly #attachmentIndex = new Map<string, number>();
+  /** Inline attachments by content, each once. */
+  readonly #inlineIndex = new Map<string, number>();
   readonly #source: KdbxExportSource;
 
   constructor(source: KdbxExportSource) {
@@ -210,13 +221,89 @@ class ExportBuilder {
     };
   }
 
+  /** A name not used yet in this state; a renaming is reported. */
+  #unique(
+    from: string,
+    used: Set<string>,
+    entry: { path: readonly string[]; title: string },
+  ): string {
+    const base = this.text(from);
+    let name = base;
+    for (let n = 2; used.has(name); n++) name = `${base} (${String(n)})`;
+    if (name !== base)
+      this.report.items.push({
+        kind: "attachment_renamed",
+        path: entry.path,
+        title: entry.title,
+        from,
+        to: name,
+      });
+    used.add(name);
+    return name;
+  }
+
+  /** Content the export makes itself, once per content. */
+  #inline(
+    name: string,
+    data: Uint8Array,
+    key: string,
+    entry: { id: string; path: readonly string[]; title: string },
+  ): KdbxAttachmentRef {
+    let index = this.#inlineIndex.get(key);
+    if (index === undefined) {
+      index = this.attachments.length;
+      this.attachments.push({
+        entryId: entry.id,
+        attachmentId: "",
+        path: entry.path,
+        title: entry.title,
+        name,
+        data,
+      });
+      this.#inlineIndex.set(key, index);
+    }
+    return { name, binary: index };
+  }
+
+  /**
+   * The private key of an SSH access as KeePassXC keeps it: the key text
+   * as `id_<type>` and `KeeAgent.settings` naming it.
+   */
+  #sshKey(
+    content: EntryContent,
+    used: Set<string>,
+    entry: { id: string; path: readonly string[]; title: string },
+  ): KdbxAttachmentRef[] {
+    const ssh = content.ssh;
+    if (ssh === null || ssh === "invalid" || ssh.privateKey === "") return [];
+    const info = sshKeyInfo(ssh.privateKey);
+    if (!info) return [];
+    const text = `${normalizePrivateKey(ssh.privateKey)}\n`;
+    const keyName = this.#unique(privateKeyFileName(info.type), used, entry);
+    const settingsName = this.#unique(KEEAGENT_SETTINGS, used, entry);
+    return [
+      this.#inline(
+        keyName,
+        new TextEncoder().encode(text),
+        `key\0${keyName}\0${text}`,
+        entry,
+      ),
+      this.#inline(
+        settingsName,
+        keeAgentSettings(keyName),
+        `agent\0${settingsName}\0${keyName}`,
+        entry,
+      ),
+    ];
+  }
+
   /** Attachment names are unique per state in KDBX. */
   #attachments(
     content: EntryContent,
     entry: { id: string; path: readonly string[]; title: string },
   ): KdbxAttachmentRef[] {
     const used = new Set<string>();
-    return content.attachments.map((info) => {
+    const refs = content.attachments.map((info) => {
       let index = this.#attachmentIndex.get(info.id);
       if (index === undefined) {
         index = this.attachments.length;
@@ -243,6 +330,7 @@ class ExportBuilder {
       used.add(name);
       return { name, binary: index };
     });
+    return [...refs, ...this.#sshKey(content, used, entry)];
   }
 
   #state(

@@ -12,6 +12,12 @@ import { ENTRY_LIMIT, setHistory, utf8Length } from "../model/history";
 import { iconHash, isIconPng, newIcon } from "../model/icon";
 import { KEEPASS_ICONS } from "../model/icons";
 import { hostKeysOfText, parseSshUri } from "../model/ssh";
+import { normalizePrivateKey, sshKeyInfo } from "../model/ssh-key";
+import {
+  attachmentText,
+  KEEAGENT_SETTINGS,
+  keeAgentAttachment,
+} from "./keeagent";
 import { own } from "../model/json";
 import {
   OBJECT_SCHEMA,
@@ -110,6 +116,8 @@ export type KdbxReportItem =
   | { kind: "group_truncated"; path: KdbxPath }
   /** CustomData `KeeMan.Sections` unreadable in parts or as a whole. */
   | { kind: "sections_invalid"; path: KdbxPath }
+  /** A key of `KeeAgent.settings` became the SSH access's private key. */
+  | { kind: "ssh_key_imported"; path: KdbxPath; title: string }
   | {
       kind: "attachment_too_large";
       path: KdbxPath;
@@ -544,9 +552,11 @@ class Planner {
       kept?: OtpProblem;
       tagsTruncated: boolean;
       iconUnreadable: boolean;
+      sshKey: boolean;
     } = {
       tagsTruncated: false,
       iconUnreadable: false,
+      sshKey: false,
     };
     const attachments = this.#attachments(entry, path, title);
     const elements = (refs: readonly KdbxAttachmentRef[]): JsonObject[] =>
@@ -579,7 +589,16 @@ class Planner {
         values.title ?? "",
         values.username ?? "",
       );
-      const ssh = sshOf(state);
+      let ssh = sshOf(state);
+      // A key that KeeAgent keeps in an attachment joins the SSH access.
+      const agent = ssh === null ? undefined : this.#agentKey(state);
+      if (ssh !== null && agent) {
+        ssh = { ...ssh, privateKey: agent.privateKey };
+        notes.sshKey = true;
+      }
+      const refs = agent
+        ? state.attachments.filter((ref) => !agent.names.has(ref.name))
+        : state.attachments;
       if (current) {
         notes.kept = otp.kept;
         for (const name of otp.unconverted) unconverted.add(name);
@@ -602,7 +621,7 @@ class Planner {
           renames,
           skipped,
         }),
-        attachments: elements(state.attachments),
+        attachments: elements(refs),
         tags: tags.tags,
         expires: state.times.expires,
       };
@@ -668,6 +687,8 @@ class Planner {
       this.report.items.push({ kind: "history_trimmed", path, title, dropped });
     if (notes.iconUnreadable)
       this.report.items.push({ kind: "custom_icon_unreadable", path, title });
+    if (notes.sshKey)
+      this.report.items.push({ kind: "ssh_key_imported", path, title });
     if (notes.kept !== undefined)
       this.report.items.push({
         kind: "otp_kept",
@@ -682,6 +703,31 @@ class Planner {
         title,
         names: [...unconverted],
       });
+  }
+
+  /**
+   * The private key a state keeps for KeeAgent: `KeeAgent.settings` names
+   * an attachment with a key in OpenSSH format. Both attachments then go.
+   */
+  #agentKey(
+    state: KdbxEntryState,
+  ): { privateKey: string; names: ReadonlySet<string> } | undefined {
+    const settings = state.attachments.find(
+      (ref) => ref.name === KEEAGENT_SETTINGS,
+    );
+    const settingsBytes =
+      settings === undefined ? undefined : this.#binaries[settings.binary];
+    if (settingsBytes === undefined) return undefined;
+    const name = keeAgentAttachment(settingsBytes);
+    const key = state.attachments.find((ref) => ref.name === name);
+    const keyBytes = key === undefined ? undefined : this.#binaries[key.binary];
+    const text = keyBytes === undefined ? undefined : attachmentText(keyBytes);
+    if (name === undefined || text === undefined || !sshKeyInfo(text))
+      return undefined;
+    return {
+      privateKey: normalizePrivateKey(text),
+      names: new Set([KEEAGENT_SETTINGS, name]),
+    };
   }
 
   /**

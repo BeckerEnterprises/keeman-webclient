@@ -11,6 +11,7 @@ import {
 import { iconHash } from "../../src/model/icon";
 import { KEEPASS_ICONS } from "../../src/model/icons";
 import { iconPng } from "../helpers";
+import { testKey } from "../ssh-keys";
 import {
   hex,
   kdbxEntry,
@@ -306,6 +307,81 @@ describe("planKdbxImport: rules", () => {
       "0193eeee-0000-7000-8000-000000000003",
     ]);
     expect(plan.report.newIds).toBe(4);
+  });
+
+  it("takes over a KeeAgent key of an SSH access and keeps others", () => {
+    const key = testKey("ed25519", { comment: "laptop" }).privateKey;
+    const utf16 = (text: string) =>
+      new Uint8Array([0xff, 0xfe, ...Buffer.from(text, "utf16le")]);
+    const settings = (name: string, type = "attachment") =>
+      utf16(
+        `<?xml version="1.0" encoding="UTF-16"?><EntrySettings><Location><SelectedType>${type}</SelectedType><AttachmentName>${name}</AttachmentName></Location></EntrySettings>`,
+      );
+    const binaries = [
+      new TextEncoder().encode(key.replaceAll("\n", "\r\n")),
+      settings("my &amp; key"),
+      settings("id_rsa", "file"),
+      new TextEncoder().encode("not a key"),
+    ];
+    const ssh = { ssh: "ssh://web01.example.org" };
+    const file = kdbxFile(
+      kdbxGroup(1, "Root", {
+        entries: [
+          kdbxEntry(
+            2,
+            { Title: "web01", ...ssh },
+            {
+              attachments: [
+                { name: "my & key", binary: 0 },
+                { name: "KeeAgent.settings", binary: 1 },
+              ],
+            },
+          ),
+          // Without an SSH access, another location or no key: kept.
+          kdbxEntry(
+            3,
+            { Title: "agent only" },
+            {
+              attachments: [
+                { name: "my & key", binary: 0 },
+                { name: "KeeAgent.settings", binary: 1 },
+              ],
+            },
+          ),
+          kdbxEntry(
+            4,
+            { Title: "file", ...ssh },
+            { attachments: [{ name: "KeeAgent.settings", binary: 2 }] },
+          ),
+          kdbxEntry(
+            5,
+            { Title: "broken", ...ssh },
+            {
+              attachments: [
+                { name: "my & key", binary: 3 },
+                { name: "KeeAgent.settings", binary: 1 },
+              ],
+            },
+          ),
+        ],
+      }),
+      {},
+      binaries,
+    );
+    const plan = planKdbxImport(file, options());
+    expect(byTitle(plan, "web01").ssh).toMatchObject({
+      host: "web01.example.org",
+      privateKey: key.trim(),
+    });
+    expect(byTitle(plan, "web01").attachments).toEqual([]);
+    expect(byTitle(plan, "agent only").attachments).toHaveLength(2);
+    expect(byTitle(plan, "file").ssh).not.toHaveProperty("privateKey");
+    expect(byTitle(plan, "file").attachments).toHaveLength(1);
+    expect(byTitle(plan, "broken").ssh).not.toHaveProperty("privateKey");
+    expect(byTitle(plan, "broken").attachments).toHaveLength(2);
+    expect(
+      plan.report.items.filter((item) => item.kind === "ssh_key_imported"),
+    ).toEqual([{ kind: "ssh_key_imported", path: [], title: "web01" }]);
   });
 
   it("takes over sections with new IDs and reports unreadable ones", () => {

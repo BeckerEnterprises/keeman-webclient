@@ -801,6 +801,8 @@ export default {
       group_truncated: "{where}: Gruppe zu groß, Notizen gekürzt.",
       sections_invalid:
         "{where}: Abschnitte ganz oder teilweise unlesbar, verworfen.",
+      ssh_key_imported:
+        "{where}: SSH-Schlüssel aus KeeAgent.settings übernommen; die beiden Anhänge entfallen.",
       attachment_too_large:
         "{where}: Anhang „{name}“ ist größer, als der Server erlaubt, und wurde übersprungen.",
       attachments_skipped:

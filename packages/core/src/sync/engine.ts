@@ -2623,6 +2623,13 @@ export class SyncEngine {
     let total = 0;
     for (const [index, attachment] of attachments.entries()) {
       if (run.signal?.aborted) throw new SyncError("cancelled");
+      // An SSH key and its settings come with the model.
+      if (attachment.data) {
+        total += attachment.data.length;
+        files.push(attachment.data);
+        run.onProgress?.({ done: index + 1, total: attachments.length });
+        continue;
+      }
       try {
         const left = KDBX_EXPORT_ATTACHMENT_BYTES - total;
         const file = await this.readAttachment(
